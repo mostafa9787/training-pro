@@ -1800,7 +1800,7 @@ function vAdmin(rows){
           (i.used_at?`<span class="badge sup">${L('used','مستخدم')}</span>`:
           `<button class="btn sm line" data-act="inviterevoke" data-code="${esc(i.code)}">${L('Revoke','الغي')}</button>`)}</td></tr>`).join('')}
       </tbody></table>`:`<p class="muted" style="padding:14px">${L('No codes yet.','مفيش أكواد لسه.')}</p>`}</div>
-    <p class="note" style="margin-top:12px">${L('Trials and plans are enforced in the database rules, so a locked account cannot read or write its data from the app or the API.','التجربة والاشتراك متطبّقين في قواعد قاعدة البيانات، فالحساب المقفول ما يقدرش يقرأ أو يكتب بياناته من التطبيق ولا من الـAPI.')}</p>
+    <p class="note" style="margin-top:12px">${L('Trials and plans are enforced in the database rules. A locked account can still read its own history, but it cannot add or change anything, from the app or straight against the API.','التجربة والاشتراك متطبّقين في قواعد قاعدة البيانات. الحساب المقفول يقدر يقرأ تاريخه، بس ما يقدرش يضيف أو يعدّل أي حاجة، لا من التطبيق ولا من الـAPI.')}</p>
   </div>`;
 }
 
@@ -1830,7 +1830,7 @@ function render(){
   const s=S(), st=ST.subState();
   let body='';
   if(route==='admin'){ body=V.vAdmin(adminRows); }
-  else if(st.mode==='cloud'&&!st.active&&s.profile){ body=V.vLock(); }
+  else if(st.mode==='cloud'&&!st.active){ body=V.vLock(); }
   else if(route==='onboard'){ body=V.vOnboard(); }
   else{
     const map={today:V.vToday,plan:V.vPlan,lib:V.vLib,prog:V.vProgress,food:V.vFood,me:V.vMe};
