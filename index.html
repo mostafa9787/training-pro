@@ -1402,7 +1402,8 @@ function emptyPlan(){
   return `<div class="hero"><span class="kick">${L('Welcome','أهلاً')}</span>
     <h1>${L('Build your plan','اعمل خطتك')}</h1>
     <p>${L('Answer a few questions and the app builds your training days and your nutrition numbers from them.','جاوب على كام سؤال والتطبيق يبني لك أيام التمرين وأرقام التغذية على أساسهم.')}</p></div>
-    <div class="wrap"><button class="btn" data-act="onboard">${L('Start setup','ابدأ الإعداد')}</button>${waFooter()}</div>`;
+    <div class="wrap"><button class="btn" data-act="onboard">${L('Start setup','ابدأ الإعداد')}</button>
+      <div style="text-align:center;margin-top:10px"><button class="btn ghost sm" data-act="auth">${L('Already have an account? Sign in','عندك حساب؟ سجّل دخول')}</button></div>${waFooter()}</div>`;
 }
 
 /* ---------- Plan ---------- */
