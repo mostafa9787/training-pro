@@ -650,7 +650,7 @@ function svg(ex,opts){
   const ground=`<line x1="6" y1="92" x2="94" y2="92" stroke="var(--fig2)" stroke-width="1.4" opacity=".35" stroke-linecap="round"/>`;
   return `<svg class="fig" viewBox="0 0 100 100" role="img" aria-label="${(ex.en||'').replace(/"/g,'')}"><g ${tf?'transform="'+tf+'"':''}>${ground}${render(ex.pose,ex.prop,{pscale:ex.pscale||1})}</g></svg>`;
 }
-window.FIG={svg,render,POSES,VIEW_LABEL};
+window.FIG={svg,render,POSES,PROPS,VIEW_LABEL};
 })();
 
 /* ============ Engine: plan builder, nutrition, PRs, 1RM, plates ============ */
@@ -1130,12 +1130,26 @@ const Sync={
     if(!r.ok) throw new Error(d.error_description||d.msg||d.error||'Sign-in failed');
     this.setSession(d); await this.pullAll(); await this.pushAll(); return d;
   },
-  async signUp(email,password){
+  async signUp(email,password,inviteCode){
+    const code=(inviteCode||'').trim().toUpperCase();
+    const invite=(CFG.signupMode||'invite')==='invite';
+    if(invite){
+      // ask the server whether the code is good, so a bad one gets a plain
+      // message instead of the database error the trigger raises
+      let ok=true;
+      try{
+        const c=await fetch(CFG.url+'/rest/v1/rpc/invite_ok',{method:'POST',
+          headers:{'Content-Type':'application/json',apikey:CFG.anonKey},
+          body:JSON.stringify({p_code:code})});
+        ok=c.ok?await c.json():true;
+      }catch(e){ ok=true; }
+      if(!ok) throw new Error('invite_required');
+    }
     const r=await fetch(CFG.url+'/auth/v1/signup',{method:'POST',
       headers:{'Content-Type':'application/json',apikey:CFG.anonKey},
-      body:JSON.stringify({email,password})});
+      body:JSON.stringify({email,password,data:{invite_code:code}})});
     const d=await r.json();
-    if(!r.ok) throw new Error(d.error_description||d.msg||d.error||'Sign-up failed');
+    if(!r.ok) throw new Error(invite&&r.status>=500?'invite_required':(d.error_description||d.msg||d.error||'Sign-up failed'));
     if(d.access_token) this.setSession(d);
     return d;
   },
@@ -2264,17 +2278,18 @@ async function doAuth(kind){
     toast(L('An invite code is needed','محتاج كود دعوة')); return;
   }
   try{
-    if(kind==='up') await ST.Sync.signUp(email,pass);
-    if(kind==='up'&&ST.signupMode()==='invite'){
-      const ok=await ST.Sync.redeemInvite(code);
-      if(!ok){ await ST.Sync.signOut(); toast(L('That invite code is not valid or already used','الكود مش صحيح أو مستخدم')); return; }
-    }
+    if(kind==='up') await ST.Sync.signUp(email,pass,code);
     else await ST.Sync.signIn(email,pass);
     if(!S().auth){ toast(L('Check your email to confirm the account','افتح إيميلك لتأكيد الحساب')); return; }
     await ST.Sync.loadSub();
     await ST.Sync.pushAll();
     closeSheet(); R(); toast(L('Signed in','تم الدخول'));
-  }catch(e){ toast(String(e.message||e).slice(0,120)); }
+  }catch(e){
+    const msg=String(e.message||e);
+    toast(/invite/i.test(msg)
+      ? L('That invite code is not valid or already used','الكود مش صحيح أو مستخدم')
+      : msg.slice(0,120));
+  }
 }
 function openAdminEdit(uid){
   const r=(adminRows||[]).find(x=>x.user_id===uid)||{};
