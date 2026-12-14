@@ -1030,7 +1030,7 @@ const hasCloud=!!(CFG.url&&CFG.anonKey);
 const blank=()=>({
   v:2, startedAt:new Date().toISOString(),
   profile:null, plan:null, sessions:[], bw:[], draft:null,
-  settings:{theme:'dark',lang:'en',bar:20,plates:[25,20,15,10,5,2.5,1.25],rest:120,unit:'kg'},
+  settings:{theme:'dark',lang:'en',bar:20,plates:[25,20,15,10,5,2.5,1.25],rest:120,unit:'kg',autoRelease:false},
   auth:null, sub:null, sync:{at:null,state:'off',msg:''}
 });
 
@@ -1199,6 +1199,19 @@ const Sync={
   async adminList(){
     return this.rest('subscriptions?select=*&order=created_at.desc');
   },
+  async redeemInvite(code){
+    const r=await this.rest('rpc/redeem_invite',{method:'POST',body:JSON.stringify({p_code:String(code).trim()})});
+    return r===true||r==='true'||(r&&r.ok===true);
+  },
+  async adminInvites(){
+    return this.rest('invites?select=*&order=created_at.desc');
+  },
+  async adminAddInvite(code,note){
+    await this.rest('invites',{method:'POST',body:JSON.stringify({code,note:note||null})});
+  },
+  async adminRevokeInvite(code){
+    await this.rest('invites?code=eq.'+encodeURIComponent(code),{method:'PATCH',body:JSON.stringify({revoked:true})});
+  },
   async adminUpdate(userId,patch){
     await this.rest('subscriptions?user_id=eq.'+encodeURIComponent(userId),
       {method:'PATCH',body:JSON.stringify(patch)});
@@ -1222,6 +1235,7 @@ function subState(){
 
 window.STORE={
   get state(){return S;}, set state(v){S=v;},
+  signupMode(){ return (CFG.signupMode||'invite'); },
   load,save,uid,importLegacy,Sync,subState,hasCloud,CFG,KEY
 };
 })();
@@ -1348,6 +1362,14 @@ function vToday(){
       <span class="chip" data-act="tab" data-v="plan">${L('Week plan','خطة الأسبوع')} ›</span>
     </div></div>
   <div class="wrap">
+    ${S.plan&&S.plan.reviewed===false?`<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
+      <div class="between"><div><span class="kick">${L('Draft','مسودة')}</span>
+        <h3 class="h3" style="margin-top:2px">${L('Plan waiting for your review','الخطة مستنية مراجعتك')}</h3></div></div>
+      <p class="note" style="margin-top:6px">${L('The client does not see this plan until you release it. Edit anything first.','العميل مش شايف الخطة دي لحد ما تعتمدها. عدّل اللي تحبه الأول.')}</p>
+      <div class="row" style="gap:8px;margin-top:10px">
+        <button class="btn sm ghost" data-act="tab" data-v="plan">${L('Review and edit','راجع وعدّل')}</button>
+        <button class="btn sm" data-act="release">${L('Release to client','اعتمدها')}</button>
+      </div></div>`:''}
     <div class="sec"><h2>${L('Session','الحصة')}</h2>
       <span class="link" data-act="pickday">${L('Switch day','غيّر اليوم')}</span></div>
     ${items||`<div class="card"><p class="muted">${L('Rest day. Recovery is training too.','يوم راحة. الاستشفاء جزء من التدريب.')}</p></div>`}
@@ -1377,6 +1399,10 @@ function vPlan(){
     <h1>${S.plan.days.filter(d=>!d.rest).length} ${L('training days','أيام تمرين')}</h1>
     <p>${L('Built from your days, goal and equipment. Tap an exercise to swap it.','مبني على أيامك وهدفك والأدوات المتاحة. اضغط على أي تمرين لتغييره.')}</p></div>
   <div class="wrap">
+    ${S.plan.reviewed===false?`<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
+      <div class="between"><b>${L('Draft - not released','مسودة - مش معتمدة')}</b>
+        <button class="btn sm" data-act="release">${L('Release','اعتمد')}</button></div>
+      <p class="note" style="margin-top:6px">${L('Swap or remove anything, then release it to the client.','غيّر أو شيل أي تمرين، وبعدها اعتمدها للعميل.')}</p></div>`:''}
     ${S.plan.days.map((d,i)=>`<div class="card ${d.rest?'':''}">
       <div class="between"><div><span class="kick">${L('Day','يوم')} ${i+1}</span>
         <h3 class="h3" style="margin-top:2px">${esc(dayName(d))}</h3></div>
@@ -1609,6 +1635,11 @@ function vMe(){
       <div class="kv"><span>${L('Language','اللغة')}</span>
         <span class="seg" style="width:150px"><button class="${S.settings.lang==='en'?'on':''}" data-act="setlang" data-v="en">English</button>
         <button class="${S.settings.lang==='ar'?'on':''}" data-act="setlang" data-v="ar">العربية</button></span></div>
+      <div class="kv"><span>${L('Coach review before release','مراجعة المدرب قبل الاعتماد')}</span>
+        <span class="seg" style="width:130px">
+          <button class="${S.settings.autoRelease?'on':''}" data-act="autorelease" data-v="1">${L('Off','مقفول')}</button>
+          <button class="${!S.settings.autoRelease?'on':''}" data-act="autorelease" data-v="0">${L('On','مفتوح')}</button></span></div>
+      <div class="kv"><span>${L('Signup','التسجيل')}</span><b>${window.STORE.signupMode()==='invite'?L('Invite code only','بكود دعوة'):L('Open','مفتوح')}</b></div>
       <div class="kv"><span>${L('Default rest','الراحة الافتراضية')}</span><b>${S.settings.rest}s</b></div>
       <div class="kv"><span>${L('Bar weight','وزن البار')}</span><b>${S.settings.bar} kg</b></div>
       <div class="kv"><span>${L('Plates you have','الأقراص المتاحة')}</span><b>${S.settings.plates.join(' · ')}</b></div>
@@ -1741,6 +1772,16 @@ function vAdmin(rows){
         <td class="r">${((r.plan_ends_at||r.trial_ends_at)||'').slice(0,10)||'—'}
           <div><button class="btn sm line" data-act="adminedit" data-uid="${r.user_id}">${L('Edit','تعديل')}</button></div></td></tr>`).join('')}
       </tbody></table>`:`<p class="muted" style="padding:14px">${L('No accounts yet.','مفيش حسابات لسه.')}</p>`}</div>
+    <div class="sec"><h2>${L('Invite codes','أكواد الدعوة')}</h2>
+      <span class="link" data-act="invitegen">${L('Generate','كوّد جديد')}</span></div>
+    <div class="card flush">${(window.__invites||[]).length?`<table class="tbl"><thead><tr>
+      <th>${L('Code','الكود')}</th><th>${L('Used','مستخدم')}</th><th class="r">${L('State','الحالة')}</th></tr></thead><tbody>
+      ${(window.__invites||[]).map(i=>`<tr><td><b>${esc(i.code)}</b></td>
+        <td class="tiny faint">${i.used_at?i.used_at.slice(0,10):'—'}</td>
+        <td class="r">${i.revoked?`<span class="badge">${L('revoked','ملغي')}</span>`:
+          (i.used_at?`<span class="badge sup">${L('used','مستخدم')}</span>`:
+          `<button class="btn sm line" data-act="inviterevoke" data-code="${esc(i.code)}">${L('Revoke','الغي')}</button>`)}</td></tr>`).join('')}
+      </tbody></table>`:`<p class="muted" style="padding:14px">${L('No codes yet.','مفيش أكواد لسه.')}</p>`}</div>
     <p class="note" style="margin-top:12px">${L('Trials and plans are enforced in the database rules, so a locked account cannot read or write its data from the app or the API.','التجربة والاشتراك متطبّقين في قواعد قاعدة البيانات، فالحساب المقفول ما يقدرش يقرأ أو يكتب بياناته من التطبيق ولا من الـAPI.')}</p>
   </div>`;
 }
@@ -1899,7 +1940,10 @@ function openAuth(){
       <p class="note" style="margin-top:12px">${L('Until then everything is stored on this phone only.','لحد ساعتها كل حاجة محفوظة على الموبايل ده بس.')}</p>`);
     return;
   }
+  const invite=ST.signupMode()==='invite';
   openSheet(L('Account','الحساب'),`
+    ${invite?`<label class="field"><span>${L('Invite code','كود الدعوة')}</span>
+      <input class="input" id="acode" autocapitalize="characters" placeholder="ABC123"></label>`:''}
     <label class="field"><span>${L('Email','الإيميل')}</span>
       <input class="input" id="aemail" type="email" inputmode="email" autocomplete="email"></label>
     <label class="field"><span>${L('Password','الباسورد')}</span>
@@ -1943,6 +1987,8 @@ function finishOnboard(){
   };
   s.profile=profile;
   s.plan=E.buildPlan(profile);
+  s.plan.reviewed=!!s.settings.autoRelease;
+  if(s.plan.reviewed) s.plan.releasedAt=new Date().toISOString();
   if(profile.weight&&!s.bw.length) s.bw.push({id:ST.uid(),date:V.todayStr(),kg:profile.weight});
   ST.save(); ST.Sync.queue();
   go('today');
@@ -2028,7 +2074,11 @@ function doImport(file){
 
 /* ---------- admin ---------- */
 async function loadAdmin(){
-  try{ adminRows=await ST.Sync.adminList(); go('admin'); }
+  try{
+    adminRows=await ST.Sync.adminList();
+    try{ window.__invites=await ST.Sync.adminInvites(); }catch(e){ window.__invites=window.__invites||[]; }
+    go('admin');
+  }
   catch(e){ toast(L('Could not load accounts','مش قادر أجيب الحسابات')); }
 }
 
@@ -2121,6 +2171,11 @@ document.addEventListener('click',ev=>{
     case 'adminedit': openAdminEdit(d.uid); break;
     case 'adminsave': saveAdmin(d.uid); break;
     case 'basket': openBasket(); break;
+    case 'release': if(s.plan){ s.plan.reviewed=true; s.plan.releasedAt=new Date().toISOString();
+        ST.save(); R(); toast(L('Plan released','الخطة اعتُمدت')); } break;
+    case 'autorelease': s.settings.autoRelease=d.v==='1'; ST.save(); R(); break;
+    case 'invitegen': genInvite(); break;
+    case 'inviterevoke': revokeInvite(d.code); break;
     case 'meals': openSheet(L('Meals','الوجبات'),
       [3,4,5,6].map(k=>`<button class="opt ${String(s.profile&&s.profile.meals)===String(k)?'on':''}" data-act="setmeals" data-v="${k}">
         <span class="box">${k}</span><span><span class="t">${k} ${L('meals','وجبات')}</span></span></button>`).join('')); break;
@@ -2203,9 +2258,17 @@ function saveBw(){
 async function doAuth(kind){
   const email=(document.getElementById('aemail')||{}).value||'';
   const pass=(document.getElementById('apass')||{}).value||'';
+  const code=(document.getElementById('acode')||{}).value||'';
   if(!email||!pass){ toast(L('Email and password','الإيميل والباسورد')); return; }
+  if(kind==='up'&&ST.signupMode()==='invite'&&!code.trim()){
+    toast(L('An invite code is needed','محتاج كود دعوة')); return;
+  }
   try{
     if(kind==='up') await ST.Sync.signUp(email,pass);
+    if(kind==='up'&&ST.signupMode()==='invite'){
+      const ok=await ST.Sync.redeemInvite(code);
+      if(!ok){ await ST.Sync.signOut(); toast(L('That invite code is not valid or already used','الكود مش صحيح أو مستخدم')); return; }
+    }
     else await ST.Sync.signIn(email,pass);
     if(!S().auth){ toast(L('Check your email to confirm the account','افتح إيميلك لتأكيد الحساب')); return; }
     await ST.Sync.loadSub();
@@ -2255,6 +2318,18 @@ function openBasket(){
     <p class="note" style="margin-top:12px">${L('Prices are Cairo averages for December 2026. Buying a whole chicken and cutting it yourself is usually half the price of fillet.','الأسعار متوسطات القاهرة في ديسمبر ٢٠٢٦. شراء الفرخة كاملة وتقطيعها بنفسك عادةً بنص سعر البانيه.')}</p>`);
 }
 
+function genInvite(){
+  const chars='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code='';
+  for(let i=0;i<6;i++) code+=chars[Math.floor(Math.random()*chars.length)];
+  ST.Sync.adminAddInvite(code).then(()=>{ toast(L('Code created','الكود اتعمل')); loadAdmin(); })
+    .catch(e=>toast(String(e.message||e).slice(0,90)));
+}
+function revokeInvite(code){
+  ST.Sync.adminRevokeInvite(code).then(()=>loadAdmin())
+    .catch(e=>toast(String(e.message||e).slice(0,90)));
+}
+
 /* ---------- boot ---------- */
 window.APP={render,go,toast,openSheet,closeSheet,startTimer};
 async function boot(){
@@ -2271,4 +2346,4 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 
 </script>
 </body>
-  </html>
+            </html>
