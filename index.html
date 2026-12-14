@@ -1750,6 +1750,9 @@ function vOnboard(){
     <div class="obstep"><div class="obnav">
       ${s>0?`<button class="btn ghost" data-act="obback">${L('Back','رجوع')}</button>`:''}
       <button class="btn" data-act="obnext">${s===STEPS-1?L('Build my plan','ابنِ خطتي'):L('Continue','كمل')}</button>
+    </div>
+    <div style="text-align:center;margin-top:10px">
+      <button class="btn ghost sm" data-act="auth">${L('Already have an account? Sign in','عندك حساب؟ سجّل دخول')}</button>
     </div></div></div>`;
 }
 
@@ -2350,15 +2353,17 @@ window.APP={render,go,toast,openSheet,closeSheet,startTimer};
 async function boot(){
   ST.load();
   const s=S();
+  // signed in = straight to the data. their profile comes back from the server,
+  // so a new phone never has to walk through onboarding again.
   if(s.auth){ ST.Sync.refresh(); ST.Sync.pullAll().then(()=>{ ST.Sync.loadSub().then(()=>R()); }); }
-  if(!s.profile) route='onboard';
+  if(!s.profile && !s.auth) route='onboard';
   else route='today';
   render();
-  if(!s.profile) obStart();
+  if(!s.profile && !s.auth) obStart();
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
 })();
 
 </script>
 </body>
-            </html>
+</html>
