@@ -1036,8 +1036,17 @@ const blank=()=>({
 
 let S=blank();
 function load(){
-  try{ const raw=localStorage.getItem(KEY); if(raw){ const p=JSON.parse(raw); S=Object.assign(blank(),p);
-    S.settings=Object.assign(blank().settings,p.settings||{}); } }catch(e){ console.warn('load failed',e); }
+  try{
+    const raw=localStorage.getItem(KEY);
+    if(raw){
+      const p=JSON.parse(raw);
+      const fresh=Object.assign(blank(),p);
+      fresh.settings=Object.assign(blank().settings,p.settings||{});
+      // mutate in place so every module that already holds this object sees the data
+      Object.keys(S).forEach(k=>{ delete S[k]; });
+      Object.assign(S,fresh);
+    }
+  }catch(e){ console.warn('load failed',e); }
 }
 function save(){
   try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){ console.warn('save failed',e); }
