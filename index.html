@@ -268,6 +268,29 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 .figimg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#f4f4f6}
 .thumb .figimg{width:52px;height:52px;border-radius:50%}
 #bigfig .figimg{aspect-ratio:1/1}
+
+/* ---------- body map ---------- */
+.bodycard{padding:12px}
+.bodygrid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.bodywrap{position:relative;border-radius:14px;background:#f4f4f6;overflow:hidden;line-height:0;max-width:340px;margin:0 auto}
+.mlist{margin:10px -12px -12px}
+.mlist .mrow{padding:12px 14px}
+.mlist .mrow:first-child{border-top:1px solid var(--line)}
+.bodyimg{width:100%;height:auto;display:block}
+.bodymap{position:absolute;inset:0;width:100%;height:100%;touch-action:manipulation}
+.bodymap path{fill:#000;fill-opacity:0;stroke:none;cursor:pointer;transition:fill-opacity .15s}
+.bodymap g:hover path,.bodymap g:active path{fill:var(--acc);fill-opacity:.42}
+.bodytag{position:absolute;top:8px;left:8px;font-size:10.5px;font-weight:700;letter-spacing:.02em;
+  color:#3a3a48;background:rgba(255,255,255,.82);border-radius:8px;padding:3px 7px;line-height:1.2}
+.mrow{display:flex;align-items:center;gap:10px;width:100%;padding:12px 14px;text-align:start;
+  border-bottom:1px solid var(--line);color:inherit}
+.mrow:last-child{border-bottom:0}
+.mrow b{font-size:14.5px;font-weight:650}
+.msub{display:block;font-size:11.5px;color:var(--ink3);margin-top:2px}
+.mstat{font-size:11.5px;color:var(--ink2);white-space:nowrap}
+.mstat.faint{color:var(--ink3)}
+.lastline{margin-top:10px;font-size:13px;color:var(--ink2)}
+.lastline b{color:var(--ink)}
 </style>
 </head>
 <body>
@@ -305,7 +328,6 @@ const EQUIP=[
 const ROWS=[
 ['bench','Barbell Bench Press','بنش بالبار','chest','barbell','benchpress','bar','side',2.5],
 ['benchwide','Wide-Grip Bench Press','بنش قبضة واسعة','chest','barbell','benchpress','bar','iso',2.5],
-['benchclose','Close-Grip Bench Press','بنش قبضة ضيقة','chest','barbell','benchpress','bar','iso',2.5],
 ['incdb','Incline DB Press','بنش دامبل مايل','chest','dumbbell','inclinepress','dbpair','side',2],
 ['incbar','Incline Barbell Press','بنش بار مايل','chest','barbell','inclinepress','bar','iso',2.5],
 ['dbbench','Flat DB Press','بنش دامبل مستوي','chest','dumbbell','benchpress','dbpair','iso',2],
@@ -416,6 +438,10 @@ const ALIAS={cabrow:'cabrow',lat:'lat',latpd:'latpd',cgpd:'cgpd',stcalf:'stcalf'
 const LIB=ROWS.map(r=>({id:r[0],en:r[1],ar:r[2],muscle:r[3],eq:r[4],pose:r[5],prop:r[6],
   view:r[7],inc:r[8],cues:[],err:''}));
 const byId={}; LIB.forEach(e=>byId[e.id]=e);
+/* removed from the library on the coach's decision; kept only so logged history still reads */
+const RETIRED={benchclose:{id:'benchclose',en:'Close-Grip Bench Press',ar:'بنش قبضة ضيقة',
+  muscle:'chest',eq:'barbell',pose:'benchpress',prop:'bar',view:'iso',inc:2.5,cues:[],err:'',retired:true}};
+Object.keys(RETIRED).forEach(k=>{ if(!byId[k]) byId[k]=RETIRED[k]; });
 
 /* Egyptian food table.
    Macros are per 100 g as bought (dry rice, dry lentils, raw meat) unless the name says cooked.
@@ -468,9 +494,34 @@ const FOODS=[
  {id:'eggplant',en:'Eggplant',ar:'باذنجان',role:'veg',k:25,p:1,c:6,f:0.2,price:15,prep:'easy'}
 ];
 
-window.DATA={MUSCLES,EQUIP,LIB,byId,FOODS,ALIAS};
+window.DATA={MUSCLES,EQUIP,LIB,byId,FOODS,ALIAS,RETIRED};
 })();
 
+/* ============ Body map: anatomy figures + tappable muscle regions ============ */
+(function(){
+const ANAT={"chest": ["Pectoralis major", "العضلة الصدرية الكبرى"], "back": ["Latissimus dorsi", "العضلة الظهرية العريضة"], "traps": ["Trapezius", "العضلة شبه المنحرفة"], "shoulders": ["Deltoid", "العضلة الدالية"], "biceps": ["Biceps brachii", "العضلة ذات الرأسين العضدية"], "triceps": ["Triceps brachii", "العضلة ثلاثية الرؤوس العضدية"], "forearms": ["Forearm flexors and extensors", "عضلات الساعد"], "quads": ["Quadriceps femoris", "العضلة رباعية الرؤوس الفخذية"], "hams": ["Hamstrings", "العضلات المأبضية"], "glutes": ["Gluteus maximus", "العضلة الألوية الكبرى"], "calves": ["Gastrocnemius and soleus", "العضلة التوأمية والنعلية"], "abs": ["Rectus abdominis", "العضلة المستقيمة البطنية"]};
+const VIEWS_BODY={
+  front:{img:'body_front.webp',title:["Front", "من الأمام"],groups:{
+    chest:["M517,276 525,276 528,282 517,276Z", "M550,276 558,276 548,282 550,276Z", "M454,280 507,290 528,302 532,327 530,373 526,387 518,394 487,406 453,408 430,398 410,377 398,348 402,334 424,302 454,280Z", "M611,280 621,280 642,294 670,330 676,345 672,363 656,387 639,402 621,408 588,406 554,394 546,383 542,362 544,317 548,301 567,290 611,280Z", "M521,406 524,407 521,406Z", "M613,410 616,411 613,410Z"],
+    shoulders:["M390,266 420,268 438,277 398,331 354,376 352,371 350,379 340,394 332,376 328,350 334,315 348,291 360,278 390,266Z", "M675,266 689,266 714,278 736,308 744,328 746,350 742,373 734,394 724,380 722,372 720,376 676,332 638,279 636,276 644,270 675,266Z"],
+    biceps:["M381,364 392,366 398,372 400,409 394,442 378,475 353,496 340,500 332,490 328,470 332,420 350,384 364,372 381,364Z", "M685,364 701,366 714,374 726,388 738,411 746,444 746,470 742,490 734,500 727,500 708,488 694,471 684,451 676,417 674,381 676,370 685,364Z"],
+    quads:["M390,732 434,738 456,747 454,790 432,872 408,817 400,755 402,800 428,875 424,902 411,922 390,881 378,831 378,782 390,732Z", "M680,732 686,736 696,790 696,832 688,867 664,922 656,912 648,893 646,877 672,803 674,752 666,818 642,872 624,810 617,748 618,788 634,853 634,886 622,919 604,940 586,922 578,899 574,881 576,835 570,865 556,830 550,801 572,776 605,752 637,738 680,732Z", "M673,742 673,750 673,742Z", "M459,748 500,774 524,803 518,834 504,865 498,832 500,876 496,900 488,920 470,940 446,907 440,883 440,856 456,795 459,748Z", "M587,788 582,810 587,788Z", "M488,788 492,808 488,788Z", "M581,810 581,814 581,810Z", "M580,814 580,818 580,814Z"],
+    forearms:["M317,406 334,406 324,458 328,495 330,492 338,502 346,502 374,484 368,504 340,524 324,540 324,510 316,490 322,520 320,546 274,647 326,540 366,508 362,552 352,579 312,628 290,666 230,666 239,660 256,658 248,654 268,608 260,615 266,593 266,552 274,524 283,506 280,595 270,640 272,651 270,642 284,586 286,508 312,456 312,424 317,406Z", "M740,406 758,408 762,458 788,504 790,587 802,641 792,585 791,506 806,546 812,615 806,608 826,654 818,658 832,658 844,666 784,666 766,634 726,584 714,562 708,509 740,532 752,546 804,651 754,546 752,522 760,488 750,511 749,540 738,528 706,504 700,485 727,502 736,502 746,489 750,448 740,406Z", "M712,528 712,530 712,528Z", "M362,528 359,540 362,528Z", "M335,570 310,592 308,590 306,604 335,570Z", "M740,570 768,604 764,588 764,592 740,570Z", "M279,592 278,596 279,592Z", "M304,608 302,616 304,608Z", "M296,632 294,640 296,632Z", "M289,650 286,660 289,650Z", "M786,652 789,660 786,652Z"],
+    abs:["M422,396 449,410 466,431 464,455 456,449 462,460 462,492 442,473 460,496 466,537 440,512 460,536 468,551 476,581 477,608 463,606 428,565 426,542 432,498 420,462 416,433 422,396Z", "M651,396 658,433 654,462 642,496 648,539 646,562 642,573 611,606 597,608 598,581 606,549 638,506 609,538 614,500 644,456 613,494 612,459 642,428 636,428 612,456 608,431 621,412 651,396Z", "M520,408 530,410 534,416 534,460 525,466 485,468 476,454 480,426 501,412 520,408Z", "M550,408 569,410 594,425 598,449 596,460 590,468 555,468 544,462 540,416 550,408Z", "M434,428 450,443 439,430 434,428Z", "M537,432 537,440 537,432Z", "M537,446 537,454 537,446Z", "M433,456 440,470 433,456Z", "M558,468 588,472 598,483 598,497 590,517 572,523 585,524 592,533 590,550 576,589 578,594 574,606 565,614 510,614 498,602 482,543 484,530 489,524 508,523 484,518 478,502 476,485 487,472 527,470 532,474 534,478 534,517 514,523 527,524 532,530 538,552 542,530 558,523 542,516 540,478 545,472 558,468Z", "M537,492 537,500 537,492Z", "M464,500 464,504 464,500Z", "M537,500 537,510 537,500Z", "M510,522 512,523 510,522Z", "M537,556 537,594 537,556Z"],
+  }},
+  back:{img:'body_back.webp',title:["Back", "من الخلف"],groups:{
+    traps:["M483,142 483,144 483,142Z", "M529,152 537,160 544,152 568,162 580,193 594,208 647,236 678,257 622,282 608,295 590,347 556,411 540,482 538,228 534,482 516,405 484,347 466,295 450,280 396,257 429,234 484,206 494,193 506,163 529,152Z", "M486,156 486,162 486,156Z", "M487,186 487,190 487,186Z", "M686,334 688,336 686,334Z", "M364,346 364,350 364,346Z", "M722,354 726,357 722,360 722,354Z", "M341,360 339,364 341,360Z", "M382,364 382,368 382,364Z", "M340,366 341,370 340,366Z", "M383,368 383,370 383,368Z", "M384,370 385,376 384,370Z", "M359,372 360,378 359,372Z", "M333,374 333,376 333,374Z", "M688,376 688,380 688,376Z", "M688,380 686,394 688,380Z", "M331,382 332,386 331,382Z", "M738,384 738,394 738,384Z", "M734,386 734,390 734,386Z", "M331,388 331,390 331,388Z", "M331,392 331,394 331,392Z", "M734,394 734,402 734,394Z", "M388,394 388,400 388,394Z", "M739,394 738,404 739,394Z", "M685,396 685,398 685,396Z", "M685,400 689,414 685,400Z", "M306,402 306,406 306,402Z", "M385,402 384,406 385,402Z", "M739,406 739,414 739,406Z", "M684,408 684,414 684,408Z", "M389,410 389,420 389,410Z", "M386,414 387,418 386,414Z", "M376,418 380,420 376,418Z", "M685,418 685,422 685,418Z", "M688,424 692,425 690,428 688,424Z", "M302,460 302,464 302,460Z", "M307,464 307,466 307,464Z", "M772,464 772,466 772,464Z", "M367,466 368,470 367,466Z", "M650,472 648,476 650,472Z", "M362,472 366,474 358,480 362,472Z", "M355,496 355,500 355,496Z", "M428,508 428,512 428,508Z", "M306,508 306,512 306,508Z", "M328,512 327,520 328,512Z", "M746,516 746,518 746,516Z"],
+    glutes:["M544,586 544,596 544,586Z", "M464,624 482,628 497,636 518,661 530,689 534,710 532,734 519,750 498,760 459,764 434,760 420,746 408,721 406,697 404,700 402,695 406,695 418,660 442,634 464,624Z", "M604,624 626,630 646,647 660,667 672,696 668,697 670,707 662,732 640,760 616,764 573,760 555,750 542,732 540,703 552,666 577,636 604,624Z", "M268,634 269,648 268,634Z", "M804,638 804,642 804,638Z", "M270,654 270,658 270,654Z", "M803,654 803,658 803,654Z", "M800,678 802,679 800,678Z", "M282,680 286,680 282,680Z", "M293,680 294,684 290,681 293,680Z", "M779,680 782,680 779,680Z", "M788,680 792,680 788,680Z", "M812,690 812,692 812,690Z", "M813,700 813,704 813,700Z", "M674,706 674,710 674,706Z", "M761,710 761,714 761,710Z", "M397,720 397,722 397,720Z", "M257,720 257,724 257,720Z", "M761,722 761,726 761,722Z", "M396,724 396,728 396,724Z", "M760,728 760,732 760,728Z", "M785,732 788,733 785,736 785,732Z", "M286,732 288,736 284,736 286,732Z", "M288,732 288,736 288,732Z", "M786,736 786,750 786,736Z", "M394,738 394,740 394,738Z", "M819,738 819,742 819,738Z", "M272,742 274,743 272,742Z", "M277,742 280,743 277,742Z", "M794,744 798,745 796,752 794,744Z", "M393,746 393,750 393,746Z", "M318,754 318,758 318,754Z", "M797,754 798,758 797,754Z", "M392,756 392,760 392,756Z", "M682,756 682,766 682,756Z", "M784,762 786,763 784,762Z", "M798,766 798,768 798,766Z", "M783,766 784,770 783,766Z", "M289,776 289,780 289,776Z", "M782,780 782,782 782,780Z"],
+    back:["M446,282 460,291 468,306 482,350 512,401 522,434 521,444 506,428 506,444 502,467 460,558 450,505 402,429 394,406 390,374 391,352 416,374 446,383 407,366 390,344 392,332 426,308 446,282Z", "M626,282 650,310 684,334 684,342 678,355 664,368 626,383 658,374 683,352 684,361 678,415 664,444 626,501 614,558 572,464 568,428 564,428 564,397 592,352 610,298 626,282Z", "M510,436 526,455 530,483 526,598 510,595 484,519 484,512 506,463 510,436Z", "M562,436 566,439 574,478 590,517 564,596 549,598 544,483 548,455 562,436Z", "M481,518 507,596 479,592 462,563 470,539 481,518Z", "M593,518 608,546 612,564 595,592 568,596 568,587 593,518Z"],
+    calves:["M415,988 428,1033 430,1067 426,1116 410,1177 406,1228 388,1154 370,1111 370,1080 382,1038 400,1004 415,988Z", "M658,988 682,1018 696,1048 704,1080 704,1115 684,1161 668,1228 664,1177 650,1122 644,1063 648,1027 658,988Z", "M456,996 472,1046 480,1104 472,1132 450,1171 437,1208 428,1130 432,1053 440,1024 456,996Z", "M618,996 632,1020 642,1053 646,1130 638,1170 637,1206 628,1180 600,1130 594,1105 600,1050 618,996Z"],
+    hams:["M432,760 476,767 466,786 459,810 452,779 456,838 450,884 438,920 413,964 412,947 396,868 394,833 408,793 432,760Z", "M638,762 645,764 662,786 674,811 680,832 678,868 664,930 661,964 634,915 624,883 618,837 622,784 618,790 616,812 598,767 638,762Z", "M494,764 505,768 514,783 516,820 507,852 506,835 498,816 504,843 502,877 470,956 458,905 458,828 466,794 476,769 494,764Z", "M576,764 596,767 610,797 616,828 618,897 604,956 570,872 570,844 576,816 568,835 567,852 558,821 560,781 566,771 576,764Z"],
+    triceps:["M412,310 410,316 412,310Z", "M408,316 404,320 408,316Z", "M387,334 386,366 374,342 387,334Z", "M686,334 700,343 688,366 686,334Z", "M371,344 386,374 388,427 382,447 364,476 347,496 335,504 344,474 344,451 334,415 334,393 328,422 306,456 306,403 314,383 326,370 371,344Z", "M702,344 750,372 762,386 768,406 767,456 744,421 740,392 740,413 730,453 730,477 738,504 716,486 706,471 686,432 684,407 688,376 702,344Z", "M332,418 340,446 342,472 330,510 355,492 356,500 340,522 300,550 306,464 332,418Z", "M740,418 766,458 774,550 736,524 720,505 717,490 744,510 732,467 740,418Z", "M303,458 302,496 271,538 276,514 298,478 303,458Z", "M770,460 776,477 796,511 802,538 772,495 770,460Z"],
+    shoulders:["M382,254 392,256 374,268 386,262 399,260 426,273 420,294 389,330 332,362 334,340 326,364 320,344 318,324 330,289 354,264 382,254Z", "M683,254 699,256 718,262 744,290 754,320 754,346 748,364 740,340 743,364 686,330 656,296 648,274 675,260 697,266 683,254Z"],
+    forearms:["M300,504 302,519 296,551 270,630 266,607 270,549 280,527 300,504Z", "M774,504 802,541 806,574 803,630 798,607 776,546 774,504Z", "M347,518 348,561 344,550 342,557 340,588 306,639 292,678 292,661 318,606 328,534 336,528 338,536 338,527 347,518Z", "M739,530 746,538 752,587 758,613 778,654 785,680 778,678 768,640 738,597 739,530Z", "M749,536 772,554 788,585 788,639 780,646 758,600 749,536Z", "M321,538 324,538 322,573 314,607 297,640 288,634 286,625 285,646 282,605 282,654 278,673 272,678 272,629 282,596 298,558 321,538Z", "M341,548 342,556 341,548Z", "M344,562 344,566 344,562Z", "M346,564 346,566 346,564Z", "M286,594 285,604 286,594Z", "M791,596 802,635 801,678 796,675 792,650 791,596Z", "M287,634 287,650 287,634Z", "M786,654 786,660 782,656 786,654Z", "M790,654 790,658 790,654Z", "M284,664 284,676 284,664Z", "M790,664 789,670 790,664Z", "M791,670 792,674 791,670Z", "M289,676 289,680 289,676Z"],
+  }},
+};
+window.BODY={w:1086,h:1448,anat:ANAT,views:VIEWS_BODY};
+})();
 /* ============ Figure engine: line-art exercise illustrations ============
    Every exercise renders from a pose skeleton + equipment prop, so the same
    movement can be shown from a different camera angle (side / front / 3-4).
@@ -662,7 +713,7 @@ window.FIG={svg,render,POSES,PROPS,VIEW_LABEL};
 (function(){
 const {LIB,byId,FOODS}=window.DATA;
 
-const COMPOUND=new Set(['bench','benchwide','benchclose','incbar','incdb','dbbench','declinedb','chestpress','smithbench',
+const COMPOUND=new Set(['bench','benchwide','incbar','incdb','dbbench','declinedb','chestpress','smithbench',
  'dips','floorpress','latpd','pullup','bbrow','tbar','dbrow','cabrow','seatedrow','cgpd','rackpull','deadlift','chestsuprow',
  'invertedrow','ohp','dbpress','shpm','arnold','squat','frontsquat','hack','smith','legpress','lunge','bulgarian','legext',
  'rdl','legcurl','seatedlegcurl','hipthrust','sumo','goodmorning','kbswing','uprightrow','farmer']);
@@ -703,8 +754,8 @@ const INJURY_BAN={
  shoulder:['dips','uprightrow','frontraise','benchwide','machinelat'],
  knee:['squat','hack','smith','lunge','bulgarian','stepup','legext'],
  lowerback:['deadlift','sumo','bbrow','tbar','rdl','goodmorning','rackpull','squat'],
- elbow:['skull','barcurl','preacher','dips','benchclose','diamond'],
- wrist:['wristcurl','frontsquat','pushup','benchclose','skull','diamond']
+ elbow:['skull','barcurl','preacher','dips','diamond'],
+ wrist:['wristcurl','frontsquat','pushup','skull','diamond']
 };
 
 function pool(muscle,profile,used){
@@ -986,6 +1037,17 @@ function plates(target,bar,avail){
 
 /* ---- PRs & stats ---- */
 function sessionVolume(s){ return (s.sets||[]).reduce((a,x)=>a+num(x.w)*num(x.r),0); }
+function lastTrained(sessions){
+  const out={};
+  (sessions||[]).forEach(s=>{
+    const date=s.date||'';
+    (s.sets||[]).forEach(x=>{
+      const ex=byId[x.ex]; if(!ex||!ex.muscle) return;
+      if(!out[ex.muscle]||date>out[ex.muscle]) out[ex.muscle]=date;
+    });
+  });
+  return out;
+}
 function allPRs(sessions){
   const best={};
   sessions.forEach(s=>(s.sets||[]).forEach(x=>{
@@ -1023,7 +1085,7 @@ function weeklyVolume(sessions,weeks){
   return out;
 }
 
-window.ENG={SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,streak,sessionVolume,weeklyVolume,COMPOUND,num};
+window.ENG={SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,lastTrained,streak,sessionVolume,weeklyVolume,COMPOUND,num};
 })();
 
 /* ============ Store: local state, legacy import, Supabase auth + sync ============ */
@@ -1050,12 +1112,21 @@ function load(){
       // mutate in place so every module that already holds this object sees the data
       Object.keys(S).forEach(k=>{ delete S[k]; });
       Object.assign(S,fresh);
+      stripRetired();
     }
   }catch(e){ console.warn('load failed',e); }
 }
 function save(){
   try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){ console.warn('save failed',e); }
   Sync.queue();
+}
+
+/* retired exercises never appear in a plan or a draft again; logged sets stay untouched */
+const RETIRED_IDS=['benchclose'];
+function stripRetired(){
+  const drop=arr=>Array.isArray(arr)?arr.filter(x=>!RETIRED_IDS.includes(x&&x.id)):arr;
+  if(S.plan&&Array.isArray(S.plan.days)) S.plan.days.forEach(d=>{ d.items=drop(d.items); });
+  if(S.draft&&Array.isArray(S.draft.sets)) S.draft.sets=drop(S.draft.sets);
 }
 function uid(){ return 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
 
@@ -1303,11 +1374,12 @@ const ICONS={
   lib:'<path d="M4 5h6v14H4zM14 5h6v14h-6z"/>',
   prog:'<path d="M4 19V9M10 19V5M16 19v-6M22 19H2"/>',
   food:'<path d="M6 3v8a2 2 0 004 0V3M8 11v10M17 3c-2 2-2 5 0 7v11"/>',
-  me:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>'
+  me:'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>',
+  body:'<circle cx="12" cy="4.5" r="2.5"/><path d="M12 7v8M6 9l6-2 6 2M12 15l-3 6M12 15l3 6"/>'
 };
 function tabs(cur){
   const items=[['today','Today','النهاردة'],['plan','Plan','الخطة'],['lib','Library','التمارين'],
-    ['prog','Progress','التقدم'],['food','Food','التغذية'],['me','Me','ملفي']];
+    ['body','Body','الجسم'],['prog','Progress','التقدم'],['food','Food','التغذية'],['me','Me','ملفي']];
   return `<nav class="tabs"><div class="tabsin">${items.map(([k,en,ar])=>`
     <button class="tab ${cur===k?'on':''}" data-act="tab" data-v="${k}">
       <svg viewBox="0 0 24 24">${ICONS[k]}</svg><span>${L(en,ar)}</span></button>`).join('')}</div></nav>`;
@@ -1465,7 +1537,8 @@ function vLib(){
   const prs=ENG.allPRs(S.sessions);
   return `<div class="hero"><span class="kick">${L('Library','المكتبة')}</span>
     <h1>${LIB.length} ${L('exercises','تمرين')}</h1>
-    <p>${L('Every exercise has its own drawing, its cues and the mistake to avoid.','كل تمرين له رسم خاص، ونقاط التنفيذ، والغلط اللي لازم تتجنبه.')}</p></div>
+    <p>${L('Every exercise has its own drawing, its cues and the mistake to avoid.','كل تمرين له رسم خاص، ونقاط التنفيذ، والغلط اللي لازم تتجنبه.')}</p>
+    ${LIBFILTER.muscle!=='all'?`<p class="lastline">${mName(LIBFILTER.muscle)} · ${LIB.filter(e=>e.muscle===LIBFILTER.muscle).length} ${L('exercises','تمرين')} · ${L('last trained','آخر تمرين')}: <b>${lastLabel(ENG.lastTrained(S.sessions)[LIBFILTER.muscle])}</b></p>`:''}</div>
   <div class="searchwrap">
     <div class="search"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
       <input id="libq" placeholder="${L('Search exercise','دوّر على تمرين')}" value="${esc(LIBFILTER.q)}" data-bind="libq"></div>
@@ -1484,6 +1557,47 @@ function vLib(){
         <span class="sub">${mName(e.muscle)} · ${eName(e.eq)}${prs[e.id]?` · PR ${prs[e.id].one}kg`:''}</span></span>
       <span class="chev">›</span></button>`).join(''):`<p class="muted" style="padding:16px">${L('Nothing matches. Try another word.','مفيش نتيجة. جرّب كلمة تانية.')}</p>`}</div>
   ${waFooter()}`;
+}
+
+/* ---------- Body map ---------- */
+function lastLabel(d){
+  if(!d) return L('Never trained','لسه متدربتش');
+  const diff=Math.round((new Date(todayStr()+'T00:00:00')-new Date(d+'T00:00:00'))/864e5);
+  if(diff<=0) return L('Today','النهاردة');
+  if(diff===1) return L('Yesterday','امبارح');
+  return L(diff+' days ago','من '+diff+' يوم');
+}
+function vBody(){
+  const B=window.BODY, lt=ENG.lastTrained(S.sessions);
+  const anat=B.anat;
+  const count=m=>LIB.filter(e=>e.muscle===m).length;
+  const fig=(v)=>{
+    const g=B.views[v];
+    return `<div class="bodywrap">
+      <img class="bodyimg" alt="" decoding="async" src="${FIGS_BASE}/${g.img}">
+      <svg class="bodymap" viewBox="0 0 ${B.w} ${B.h}" preserveAspectRatio="none" aria-hidden="true">
+        ${Object.keys(g.groups).map(m=>`<g class="mg" data-act="bmap" data-m="${m}">${
+          g.groups[m].map(d=>`<path d="${d}"></path>`).join('')}</g>`).join('')}
+      </svg>
+      <span class="bodytag">${L(g.title[0],g.title[1])}</span>
+    </div>`;
+  };
+  const rows=(v)=>Object.keys(B.views[v].groups).map(m=>`
+    <button class="mrow" data-act="bmap" data-m="${m}">
+      <span style="flex:1"><b>${mName(m)}</b><span class="msub">${L(anat[m][0],anat[m][1])}</span></span>
+      <span class="mstat ${lt[m]?'':'faint'}">${lastLabel(lt[m])}</span>
+      <span class="chev">›</span></button>`).join('');
+  const panel=(v)=>`<div class="card bodycard">${fig(v)}<div class="mlist">${rows(v)}</div></div>`;
+  return `<div class="hero"><span class="kick">${L('Body map','خريطة الجسم')}</span>
+    <h1>${L('Tap a muscle','دوس على عضلة')}</h1>
+    <p>${L('Front and back. Tap any muscle to open its exercises, and see when you last trained it.','من الأمام ومن الخلف. دوس على أي عضلة تفتح تمارينها، وتشوف آخر مرة دربتها إمتى.')}</p></div>
+  <div class="wrap">
+    <div class="sec"><h2>${L('Front','من الأمام')}</h2></div>
+    ${panel('front')}
+    <div class="sec"><h2>${L('Back','من الخلف')}</h2></div>
+    ${panel('back')}
+    <p class="note">${L('Dates come from your logged sets.','التواريخ جاية من السِتات اللي سجلتها.')}</p>
+  </div>`;
 }
 
 /* ---------- Progress ---------- */
@@ -1812,8 +1926,8 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vProgress,vFood,vMe,vOnboard,vLock,vAdmin,thumb,figImg,
-  exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW};
+window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vMe,vOnboard,vLock,vAdmin,thumb,figImg,
+  exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
 /* ============ Actions, sheets, timer, boot ============ */
@@ -1841,7 +1955,7 @@ function render(){
   else if(st.mode==='cloud'&&!st.active){ body=V.vLock(); }
   else if(route==='onboard'){ body=V.vOnboard(); }
   else{
-    const map={today:V.vToday,plan:V.vPlan,lib:V.vLib,prog:V.vProgress,food:V.vFood,me:V.vMe};
+    const map={today:V.vToday,plan:V.vPlan,lib:V.vLib,body:V.vBody,prog:V.vProgress,food:V.vFood,me:V.vMe};
     body=(map[route]||V.vToday)();
   }
   const nav=(route==='onboard'||route==='admin')?'':V.tabs(route);
@@ -2174,6 +2288,7 @@ document.addEventListener('click',ev=>{
       ST.save(); closeSheet(); go('today'); toast(L('Added to today','اتضاف للنهاردة')); break; }
     case 'rebuild': if(s.profile){ s.plan=E.buildPlan(s.profile); ST.save(); R(); toast(L('Plan rebuilt','الخطة اتبنت من جديد')); } break;
     case 'mfilter': V.LIBFILTER.muscle=d.m; R(); break;
+    case 'bmap': V.LIBFILTER.muscle=d.m; V.LIBFILTER.eq='all'; V.LIBFILTER.q=''; go('lib'); break;
     case 'efilter': V.LIBFILTER.eq=d.e; R(); break;
     case 'closesheet': closeSheet(); break;
     case 'timeradd': TIMER.left+=15; TIMER.total=Math.max(TIMER.total,TIMER.left); renderTimer(); break;
@@ -2375,4 +2490,4 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 
 </script>
 </body>
-            </html>
+  </html>
