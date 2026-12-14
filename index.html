@@ -291,6 +291,13 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 .mstat.faint{color:var(--ink3)}
 .lastline{margin-top:10px;font-size:13px;color:var(--ink2)}
 .lastline b{color:var(--ink)}
+
+/* ---------- admin price editor ---------- */
+.pgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pcell{display:flex;flex-direction:column;gap:3px;font-size:11.5px;color:var(--ink2)}
+.pcell input{background:var(--card2);border:1px solid var(--line);border-radius:9px;
+  padding:7px 9px;font-size:13px;color:var(--ink);width:100%}
+.pcell input:focus{outline:none;border-color:var(--acc)}
 </style>
 </head>
 <body>
@@ -848,140 +855,277 @@ const MEAL_ORDER={3:['breakfast','lunch','dinner'],4:['breakfast','lunch','snack
  5:['breakfast','snack','lunch','dinner','snack'],6:['breakfast','snack','lunch','snack','dinner','snack']};
 const SHARES={3:[.3,.4,.3],4:[.27,.33,.12,.28],5:[.22,.12,.3,.25,.11],6:[.2,.1,.27,.1,.23,.1]};
 const food=id=>FOODS.find(f=>f.id===id);
-const costOf=(f,g)=>f.price*(g/1000);
+/* ---- food prices: one editable table, one date stamp ---- */
+const px=f=>{ const o=window.DATA.PRICES; const v=o&&o[f.id]; return (v==null||!isFinite(v)||v<=0)?f.price:v; };
+const costOf=(f,g)=>px(f)*(g/1000);
+
 const CAT={foul:'legume',lentils:'legume',chickpeas:'legume',beans:'legume',
   chicken:'meat',thigh:'meat',beef:'meat',minced:'meat',liver:'meat',breast:'meat',
   tilapia:'fish',sardine:'fish',tuna:'fish',egg:'egg',
   milk:'dairy',yogurt:'dairy',cottage:'dairy',whitecheese:'dairy',whey:'dairy'};
 const catOf=f=>CAT[f.id]||'other';
 
-function pickProtein(ids,used,slot,pressure,seed){
+/* grams one food may take in a single meal: nobody eats 250g of bread or 200g of dry lentils */
+const PORT={
+  foul:[60,120], lentils:[60,120], chickpeas:[70,130], beans:[70,130],
+  chicken:[150,300], breast:[150,250], thigh:[150,250], beef:[120,200], minced:[120,200], liver:[120,180],
+  tilapia:[150,250], sardine:[60,120], tuna:[80,160], egg:[50,150],
+  milk:[200,350], yogurt:[150,300], cottage:[100,200], whitecheese:[40,90],
+  rice:[60,150], pasta:[60,150], baladi:[50,150], fino:[50,120], oats:[50,100],
+  potato:[150,300], sweetpotato:[150,300], bulgur:[60,130], flour:[60,120],
+  banana:[100,200], dates:[30,60], orange:[150,250], apple:[120,200],
+  oil:[5,15], oliveoil:[5,15], ghee:[5,15], tahini:[15,35], peanut:[15,35],
+  tomato:[100,200], cucumber:[100,200], onion:[50,100], okra:[150,250], greenbeans:[150,250],
+  zucchini:[150,250], salad:[100,200], eggplant:[150,250]
+};
+/* how much of one food the whole day may hold */
+const DAYMAX={oil:30,oliveoil:15,ghee:15,tahini:35,peanut:35,baladi:150,fino:120};
+const LIM=f=>PORT[f.id]||[0,400];
+const clampG=(f,g)=>Math.max(LIM(f)[0],Math.min(LIM(f)[1],g));
+const MAXSHARE=0.34;   // no single food carries more than this share of the day's protein
+
+function pickProtein(ids,catUse,foodUse,seed){
   const cands=ids.map(food).filter(f=>f&&!f.premium);
-  const score=f=>{
-    let s=f.price/f.p;
-    const c=catOf(f);
-    if(used[c]) s*=1.9;
-    if((used[c]||0)>=2) s*=2.5;
-    if(slot==='lunch'&&c==='legume') s*=pressure?1.1:1.8;
-    if(slot==='dinner'&&c==='meat') s*=1.4;
-    if(slot==='breakfast'&&(c==='legume'||c==='egg')) s*=0.85;
-    if(slot==='snack'&&c==='dairy') s*=0.55;
-    if(slot==='snack'&&c==='egg') s*=1.3;
-    return s;
-  };
-  const sorted=cands.sort((a,b)=>score(a)-score(b));
-  const idx=(seed&&seed%2===1&&sorted.length>1)?1:0;
-  return sorted[idx];
+  const sc=f=>(px(f)/f.p)*(1+0.9*(catUse[catOf(f)]||0))*(foodUse[f.id]?1.6:1);
+  const sorted=cands.map(f=>({f,s:sc(f)})).sort((a,b)=>a.s-b.s);
+  if(!sorted.length) return null;
+  const floor=sorted[0].s;
+  const pool=sorted.filter(x=>x.s<=floor*1.9).map(x=>x.f);   // stay near the cheapest, but not always the same one
+  return pool[Math.abs(seed)%pool.length]||sorted[0].f;
 }
-function pickCarb(ids){
-  return ids.map(food).filter(Boolean).sort((a,b)=>(a.price/a.k)-(b.price/b.k))[0];
+function pickCarb(ids,foodUse,seed){
+  const cands=ids.map(food).filter(Boolean);
+  if(!cands.length) return null;
+  const sorted=cands.map(f=>({f,s:(px(f)/f.k)*(foodUse[f.id]?1.5:1)})).sort((a,b)=>a.s-b.s);
+  const pool=sorted.slice(0,Math.min(3,sorted.length)).map(x=>x.f);
+  return pool[Math.abs(seed)%pool.length]||sorted[0].f;
 }
-function pickFat(ids,used,slot){
-  const sc=f=>{
-    let s=f.price/f.f;
-    if((used[catOf(f)]||0)>0) s*=1.6;
-    if(slot==='breakfast'&&f.id==='tahini') s*=0.7;
-    if(slot==='breakfast'&&f.id==='oil') s*=1.4;
-    if(slot==='dinner'&&f.id==='ghee') s*=1.5;
-    return s;
-  };
-  return ids.map(food).filter(Boolean).sort((a,b)=>sc(a)-sc(b))[0];
+function pickFat(ids,fatUse,seed){
+  const cands=ids.map(food).filter(Boolean);
+  if(!cands.length) return null;
+  const sorted=cands.map(f=>({f,s:(px(f)/f.f)*(fatUse[f.id]?1.7:1)})).sort((a,b)=>a.s-b.s);
+  const pool=sorted.slice(0,Math.min(2,sorted.length)).map(x=>x.f);
+  return pool[Math.abs(seed)%pool.length]||sorted[0].f;
 }
+
 function egyptDay(nut,profile,seed){
   const n=Math.min(6,Math.max(3,nut.meals||4));
   const order=MEAL_ORDER[n], shares=SHARES[n];
   const budget=(profile&&profile.budget)||BUDGET_MONTH;
-  const dayBudget=budget/30;
-  const meals=[]; const usedCat={}; let spent=0;
+  const sd=Math.abs(parseInt(seed,10)||0);
+  const meals=[]; const catUse={}, foodUse={};
   const r5=(v,step)=>Math.max(0,Math.round(v/step)*step);
+  const vegPick=(tpl,i)=>tpl.v.map(food).filter(Boolean)[(sd+i)%Math.max(1,tpl.v.length)];
+
+  // per meal: rotate the protein and the carb across the week, then solve grams inside the portion limits
+  const solveMeal=(slot,mealP,mealK,mealF,i)=>{
+    const tpl=EGY[slot];
+    const pAll=tpl.p.map(food).filter(f=>f&&!f.premium);
+    const pRank=pAll.map(f=>({f,s:px(f)/f.p*(1+0.7*(catUse[catOf(f)]||0))})).sort((a,b)=>a.s-b.s);
+    const pPool=pRank.slice(0,3).map(x=>x.f);
+    const rot=(sd+i)%Math.max(1,pPool.length);
+    let pf=pPool[rot]||pRank[0].f;
+    if(pf&&pf.p/100*LIM(pf)[0]>mealP*1.6&&pPool.length>1) pf=pPool[(rot+1)%pPool.length];
+
+    const cAll=tpl.c.map(food).filter(Boolean);
+    const cRank=cAll.map(f=>({f,s:px(f)/f.k*(foodUse[f.id]?1.4:1)})).sort((a,b)=>a.s-b.s);
+    const cPool=cRank.slice(0,3).map(x=>x.f);
+    const cCands=cPool.concat(cRank.slice(3,5).map(x=>x.f));
+    const fAll=tpl.f.map(food).filter(Boolean);
+    const fCands=fAll.map(f=>({f,s:px(f)/f.f})).sort((a,b)=>a.s-b.s).slice(0,2).map(x=>x.f).concat([null]);
+    const vf=vegPick(tpl,i);
+    const vegG=vf?150:0;
+    const vegK=vf?vf.k*vegG/100:0, vegP=vf?vf.p*vegG/100:0, vegF=vf?vf.f*vegG/100:0;
+
+    let best=null;
+    cCands.forEach(cf=>{
+      fCands.forEach(ff=>{
+        let pg=clampG(pf,mealP/(pf.p/100));
+        let fg=ff?Math.min(clampG(ff,mealF/(ff.f/100)),DAYMAX[ff.id]||40):0;
+        const carbG=()=>Math.max(LIM(cf)[0],Math.min(LIM(cf)[1],
+          (mealK-pf.k*pg/100-(ff?ff.k*fg/100:0)-vegK)/(cf.k/100)));
+        let cg=carbG();
+        for(let it=0;it<2;it++){
+          pg=clampG(pf,(mealP-cf.p*cg/100-vegP)/(pf.p/100));
+          cg=carbG();
+        }
+        pg=r5(pg,pf.id==='egg'?50:5);
+        fg=r5(fg,5);
+        cg=r5(cg,['baladi','fino','rice','pasta','bulgur','oats','flour'].includes(cf.id)?25:50);
+
+        const items=[];
+        if(pg>0) items.push({f:pf,g:pg});
+        if(cg>0) items.push({f:cf,g:cg});
+        if(fg>0&&ff) items.push({f:ff,g:fg});
+        if(vf) items.push({f:vf,g:vegG});
+        const k=items.reduce((a,x)=>a+x.f.k*x.g/100,0);
+        const p=items.reduce((a,x)=>a+x.f.p*x.g/100,0);
+        const fa=items.reduce((a,x)=>a+x.f.f*x.g/100,0);
+        const cost=items.reduce((a,x)=>a+costOf(x.f,x.g),0);
+        const repeat=items.reduce((a,x)=>a+(foodUse[x.f.id]?1:0),0);
+        const score=Math.abs(k-mealK)/70
+          +4*Math.max(0,p-mealP)/10
+          +3*Math.max(0,mealP-p)/10
+          +3*Math.max(0,mealF-fa)/10
+          +3*Math.max(0,fa-mealF)/10
+          +cost/9
+          +repeat*1.6
+          +((pf.id==='tuna'&&['dates','apple','banana'].includes(cf.id))?4:0)
+          +((pf.id==='tuna'&&ff&&ff.id==='tahini')?4:0)
+          +((pf.id==='whitecheese'&&ff&&ff.id==='peanut')?1.5:0);
+        if(!best||score<best.score) best={score,items,cost};
+      });
+    });
+    best.items.forEach(it=>{ foodUse[it.f.id]=(foodUse[it.f.id]||0)+1; });
+    const pItem=best.items.find(it=>it.f.role==='protein');
+    if(pItem) catUse[catOf(pItem.f)]=(catUse[catOf(pItem.f)]||0)+1;
+    return {slot,share:Math.round(shares[i]*100),items:best.items};
+  };
 
   order.forEach((slot,i)=>{
-    const tpl=EGY[slot], share=shares[i];
-    const mealP=nut.protein*share, mealK=nut.kcal*share, mealF=nut.fat*share;
-    const pressure=spent>dayBudget*((i+1)/Math.max(1,order.length))*1.1;
-    const pf=pickProtein(tpl.p,usedCat,slot,pressure,seed)||food('chicken');
-    usedCat[catOf(pf)]=(usedCat[catOf(pf)]||0)+1;
-    const cf=pickCarb(tpl.c)||food('rice');
-    const ff=pickFat(tpl.f,usedCat,slot)||food('oil');
-    const vf=tpl.v.map(food).filter(Boolean)[0];
-    const vegG=vf?200:0;
-    const vegK=vf?vf.k*vegG/100:0, vegF=vf?vf.f*vegG/100:0, vegP=vf?vf.p*vegG/100:0;
-
-    let pg=mealP/(pf.p/100), cg=0, fg=0;
-    for(let it=0;it<3;it++){
-      cg=Math.max(0,(mealK-pf.k*pg/100-ff.k*fg/100-vegK)/(cf.k/100));
-      pg=Math.max(0,(mealP-cf.p*cg/100-vegP)/(pf.p/100));
-      fg=Math.max(0,(mealF-pf.f*pg/100-vegF)/(ff.f/100));
-    }
-    // never let the protein portion eat the whole meal
-    pg=Math.min(pg, mealK*0.6/(pf.k/100));
-    const breadish=['baladi','fino','rice','pasta','bulgur','flour','oats'];
-    pg=Math.min(400,r5(pg,pf.id==='egg'?50:5));
-    fg=Math.min(80,r5(fg,5));
-    cg=r5(cg,breadish.includes(cf.id)?25:50);
-
-    const items=[];
-    if(pg>0) items.push({f:pf,g:pg});
-    if(fg>0) items.push({f:ff,g:fg});
-    if(cg>0) items.push({f:cf,g:cg});
-    if(vf) items.push({f:vf,g:vegG});
-    const cost=items.reduce((a,it)=>a+costOf(it.f,it.g),0);
-    spent+=cost;
-    meals.push({slot,share:Math.round(share*100),items,cost});
+    const share=shares[i];
+    meals.push(solveMeal(slot,nut.protein*share,nut.kcal*share,nut.fat*share,i));
   });
 
   const sum=()=>{
-    const out={k:0,p:0,c:0,f:0,cost:0};
+    const out={k:0,p:0,c:0,f:0,cost:0}, byFood={};
     meals.forEach(m=>{
       m.totals={k:0,p:0,c:0,f:0};
       m.items.forEach(it=>{
-        m.totals.k+=it.f.k*it.g/100; m.totals.p+=it.f.p*it.g/100;
+        const p=it.f.p*it.g/100;
+        m.totals.k+=it.f.k*it.g/100; m.totals.p+=p;
         m.totals.c+=it.f.c*it.g/100; m.totals.f+=it.f.f*it.g/100;
+        byFood[it.f.id]=(byFood[it.f.id]||0)+p;
       });
       ['k','p','c','f'].forEach(key=>{ m.totals[key]=Math.round(m.totals[key]); out[key]+=m.totals[key]; });
       m.cost=Math.round(m.items.reduce((a,x)=>a+costOf(x.f,x.g),0)*10)/10;
       out.cost+=m.cost;
     });
+    out.byFood=byFood;
     return out;
   };
+  const setG=(m,it,g)=>{ it.g=g; if(g<=0) m.items=m.items.filter(x=>x!==it); };
 
-  // 1. protein top-up when the day fell short, paid for out of the carbs
+  // 1. no single food carries the day's protein on its own
+  for(let pass=0;pass<2;pass++){
+    const t=sum();
+    const ids=Object.keys(t.byFood).sort((a,b)=>t.byFood[b]-t.byFood[a]);
+    let trimmed=false;
+    for(const id of ids){
+      if(t.p<=0) break;
+      if(t.byFood[id]/t.p<=MAXSHARE) break;
+      const f=food(id);
+      const maxG=Math.floor((t.p*MAXSHARE)/(f.p/100)/5)*5;
+      let done=false;
+      meals.forEach(m=>m.items.forEach(it=>{
+        if(done||it.f.id!==id) return;
+        if(it.g>maxG){ setG(m,it,Math.max(0,maxG)); done=true; trimmed=true; }
+      }));
+    }
+    if(!trimmed) break;
+  }
+
+  // 2. protein top-up from a food that is not already doing the work
   let t=sum();
-  if(nut.protein-t.p>8){
-    const lean=['chicken','tilapia','cottage','breast','tuna','egg','minced','milk']
-      .map(food).filter(Boolean).sort((x,y)=>x.price/x.p-y.price/y.p)[0];
-    let host=meals[0];
-    meals.forEach(m=>{ if((m.totals&&m.totals.p||0)<(host.totals&&host.totals.p||0)) host=m; });
+  if(nut.protein-t.p>6){
+    const used=Object.keys(t.byFood);
+    const lean=['egg','chicken','tilapia','cottage','sardine','thigh','minced','milk','tuna','breast']
+      .map(food).filter(f=>f&&(!used.includes(f.id)||(t.byFood[f.id]||0)<nut.protein*0.2))
+      .sort((x,y)=>px(x)/x.p-px(y)/y.p)[0]||food('egg');
+    let host=null;
+    meals.forEach(m=>{ if(!host||m.totals.p<host.totals.p) host=m; });
     if(lean&&host){
-      const top=Math.min(150,Math.max(5,r5((nut.protein-t.p)/(lean.p/100),5)));
-      host.items.push({f:lean,g:top});
-      const ci=host.items.findIndex(x=>x.f.role==='carb');
-      if(ci>=0){
-        const cit=host.items[ci];
-        const back=r5((lean.k*top/100)/(cit.f.k/100),5);
-        cit.g=Math.max(0,cit.g-back);
-        if(cit.g===0) host.items.splice(ci,1);
+      const g=Math.max(LIM(lean)[0],Math.min(LIM(lean)[1],r5((nut.protein-t.p)/(lean.p/100),5)));
+      const ex=host.items.find(it=>it.f.id===lean.id);
+      if(ex) ex.g=Math.min(LIM(lean)[1],ex.g+g);
+      else {
+        if(host.items.length>=4){
+          const ci=host.items.find(it=>it.f.role==='carb');
+          if(ci) setG(host,ci,Math.max(0,r5(ci.g-g*lean.k/ci.f.k,25)));
+        }
+        host.items.push({f:lean,g});
       }
       t=sum();
     }
   }
 
-  // 2. close the calorie gap on the carb portions, twice
+  // 3. bring fat up to target first, then close the calories on the carbs, inside the portion limits
   for(let pass=0;pass<3;pass++){
+    t=sum();
+    const fatGap=nut.fat-t.f;
+    if(fatGap>2){
+      const fats=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role==='fat') fats.push({m,it}); }));
+      if(fats.length){
+        fats.forEach(({m,it})=>{
+          const want=r5(it.g+fatGap/(fats.length*(it.f.f/100)),5);
+          const g=Math.max(LIM(it.f)[0],Math.min(LIM(it.f)[1],Math.min(DAYMAX[it.f.id]||40,want)));
+          if(g!==it.g) setG(m,it,g);
+        });
+      }
+      t=sum();
+      if(nut.fat-t.f>2){
+        const open=meals.filter(m=>m.items.length<4&&!m.items.some(it=>it.f.role==='fat'))
+          .sort((a,b)=>a.totals.f-b.totals.f);
+        const host=open[0];
+        if(host){
+          const gap=nut.fat-t.f;
+          const ff=pickFat(EGY[host.slot].f,{},sd);
+          if(ff&&LIM(ff)[0]*ff.f/100<=gap+6)
+            host.items.push({f:ff,g:Math.max(LIM(ff)[0],Math.min(LIM(ff)[1],r5(gap/(ff.f/100),5)))});
+        }
+      }
+    }
     t=sum();
     const diff=nut.kcal-t.k;
     if(Math.abs(diff)<=35) break;
-    const carbItems=[];
-    meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role==='carb') carbItems.push({m,it}); }));
-    if(!carbItems.length) break;
-    const per=diff/carbItems.length;
-    carbItems.forEach(({m,it})=>{
-      const step=it.f.id==='banana'||it.f.id==='orange'||it.f.id==='apple'||it.f.id==='dates'?50:25;
-      const ng=Math.max(0,r5(it.g+per/(it.f.k/100),step));
-      it.g=ng;
-      if(ng===0) m.items=m.items.filter(x=>x!==it);
-    });
-    meals.forEach(m=>{ if(!m.items.length){ const cf=pickCarb(EGY[m.slot].c); m.items.push({f:cf,g:25}); } });
+    const carbs=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role==='carb') carbs.push({m,it}); }));
+    if(carbs.length){
+      const per=diff/carbs.length;
+      carbs.forEach(({m,it})=>{
+        const want=r5(it.g+per/(it.f.k/100),25);
+        const g=Math.max(LIM(it.f)[0],Math.min(LIM(it.f)[1],want));
+        if(g!==it.g) setG(m,it,g);
+      });
+    }
+  }
+
+  // 4. trim if the minimum portions pushed the day over the target (cut profiles live here)
+  for(let pass=0;pass<4;pass++){
+    const t=sum();
+    const over=t.k-nut.kcal;
+    if(over<=40) break;
+    const groups=[['carb',0.5,25],['fat',0.5,5],['protein',0.7,5]];
+    for(const [role,floorK,step] of groups){
+      let left=sum().k-nut.kcal;
+      if(left<=40) break;
+      const its=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role===role) its.push({m,it}); }));
+      if(!its.length) continue;
+      const per=left/its.length;
+      its.forEach(({m,it})=>{
+        const floor=Math.max(step,LIM(it.f)[0]*floorK);
+        const want=r5(it.g-per/(it.f.k/100),step);
+        const g=Math.max(floor,Math.min(it.g,want));
+        if(g!==it.g) setG(m,it,g);
+      });
+    }
+  }
+
+  // cost guard: a varied week is worth money, but not an unlimited amount of it
+  for(let pass=0;pass<2;pass++){
+    const t0=sum();
+    if(t0.cost<=88) break;
+    const ranked=meals.map(m=>({m,c:m.items.reduce((a,x)=>a+costOf(x.f,x.g),0)})).sort((a,b)=>b.c-a.c);
+    let done=false;
+    for(const {m} of ranked){
+      const tpl=EGY[m.slot];
+      const cheap=tpl.p.map(food).filter(f=>f&&!f.premium).sort((a,b)=>px(a)/a.p-px(b)/b.p)[0];
+      const cur=m.items.find(it=>it.f.role==='protein');
+      if(!cheap||!cur||cheap.id===cur.f.id) continue;
+      const i=order.indexOf(m.slot);
+      meals[i]=solveMeal(m.slot,nut.protein*shares[i],nut.kcal*shares[i],nut.fat*shares[i],i);
+      done=true; break;
+    }
+    if(!done) break;
   }
 
   const tot=sum();
@@ -1002,12 +1146,14 @@ function egyptDay(nut,profile,seed){
 
 function cheapestBasket(nut){
   const pick=(ids,n)=>ids.map(food).filter(Boolean)
-    .map(f=>({f,perKgCost:f.price,perP:f.price/f.p,perK:f.price/f.k}))
+    .map(f=>({f,perKgCost:px(f),perP:px(f)/f.p,perK:px(f)/f.k}))
     .sort((a,b)=>n==='p'?a.perP-b.perP:a.perK-b.perK).slice(0,3);
   return {protein:pick(['foul','lentils','chicken','thigh','tilapia','egg','cottage','milk','beans','chickpeas'],'p'),
     carb:pick(['rice','baladi','pasta','potato','flour','bulgur','sweetpotato','fino'],'k'),
     fat:pick(['oil','ghee','tahini','peanut'],'k')};
 }
+
+
 /* keeps the old name working */
 function mealPlan(profile,nut){ return egyptDay(nut,profile).meals; }
 
@@ -1085,7 +1231,7 @@ function weeklyVolume(sessions,weeks){
   return out;
 }
 
-window.ENG={SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,lastTrained,streak,sessionVolume,weeklyVolume,COMPOUND,num};
+window.ENG={priceOf:px,SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,lastTrained,streak,sessionVolume,weeklyVolume,COMPOUND,num};
 })();
 
 /* ============ Store: local state, legacy import, Supabase auth + sync ============ */
@@ -1098,7 +1244,8 @@ const blank=()=>({
   v:2, startedAt:new Date().toISOString(),
   profile:null, plan:null, sessions:[], bw:[], draft:null,
   settings:{theme:'dark',lang:'en',bar:20,plates:[25,20,15,10,5,2.5,1.25],rest:120,unit:'kg',autoRelease:false},
-  auth:null, sub:null, sync:{at:null,state:'off',msg:''}
+  auth:null, sub:null, sync:{at:null,state:'off',msg:''},
+  prices:{}, pricesAt:'2026-12'
 });
 
 let S=blank();
@@ -1112,11 +1259,15 @@ function load(){
       // mutate in place so every module that already holds this object sees the data
       Object.keys(S).forEach(k=>{ delete S[k]; });
       Object.assign(S,fresh);
+      if(!S.prices||typeof S.prices!=='object') S.prices={};
+      if(!S.pricesAt) S.pricesAt='2026-12';
+      if(window.DATA) window.DATA.PRICES=S.prices;
       stripRetired();
     }
   }catch(e){ console.warn('load failed',e); }
 }
 function save(){
+  if(window.DATA) window.DATA.PRICES=S.prices||{};
   try{ localStorage.setItem(KEY,JSON.stringify(S)); }catch(e){ console.warn('save failed',e); }
   Sync.queue();
 }
@@ -1350,6 +1501,7 @@ const todayStr=()=>{const d=new Date(),p=x=>String(x).padStart(2,'0');
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());};
 const fmtDate=s=>{ try{ const d=new Date(s+'T00:00:00'); return d.toLocaleDateString(S.settings.lang==='ar'?'ar-EG':'en-GB',{day:'numeric',month:'short'});}catch(e){return s;} };
 
+const PRICE_FOODS=(window.DATA.FOODS||[]).filter(f=>!f.premium&&['protein','carb','fat'].includes(f.role));
 const FIGS_BASE='https://wvvafmchgmexohkmyxlq.supabase.co/storage/v1/object/public/figures';
 function figImg(ex,cls){ const id=ex&&ex.id; if(!id) return '';
   return `<img class="${cls||'figimg'}" loading="lazy" decoding="async" alt="" src="${FIGS_BASE}/${id}.webp" onerror="this.remove()">`; }
@@ -1600,6 +1752,26 @@ function vBody(){
   </div>`;
 }
 
+/* ---- price stamp: when the table was last updated, and a plain warning when it is old ---- */
+const MONTHS_EN=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const MONTHS_AR=['يناير','فبراير','مارس','أبريل','مايو','يونيو','يوليو','أغسطس','سبتمبر','أكتوبر','نوفمبر','ديسمبر'];
+function priceInfo(){
+  const at=(S.pricesAt||'2026-12');
+  const m=/^(\d{4})-(\d{2})$/.exec(at);
+  const y=m?+m[1]:2026, mo=m?+m[2]:12;
+  const now=new Date();
+  const months=(now.getFullYear()-y)*12+(now.getMonth()+1-mo);
+  const label=m?L(MONTHS_EN[mo-1]+' '+y,MONTHS_AR[mo-1]+' '+y):at;
+  return {at,months,label,stale:months>=2};
+}
+function priceLine(){
+  const p=priceInfo();
+  if(p.stale) return `<div class="card" style="margin-top:10px;border-color:color-mix(in srgb,var(--warn) 45%,transparent)">
+    <b style="font-size:13px">${L('Prices last updated '+p.label,'الأسعار آخر تحديث '+p.label)}</b>
+    <p class="note" style="margin-top:4px">${L(`That is ${p.months} months old. Egyptian prices move, so treat the cost here as a rough guide and update the prices you know in the admin screen.`,`بقالها ${p.months} شهر. الأسعار في مصر بتتحرك، فخد التكلفة دي كتقدير تقريبي وحدّث الأسعار اللي تعرفها من شاشة الأدمن.`)}</p></div>`;
+  return `<p class="tiny faint" style="margin-top:8px">${L('Prices: Cairo market averages, '+p.label,'الأسعار: متوسطات سوق القاهرة، '+p.label)}</p>`;
+}
+
 /* ---------- Progress ---------- */
 function vProgress(){
   const str=ENG.streak(S.sessions);
@@ -1723,7 +1895,8 @@ function vFood(){
       <div style="margin-top:6px">${m.items.map(it=>`<div class="kv" style="padding:5px 0">
         <span>${esc(L(it.f.en,it.f.ar))}</span>
         <span class="num"><b>${it.g} g</b> <span class="tiny faint">· ${it.kcal} kcal · ${it.cost}ج</span></span></div>`).join('')}</div></div>`).join('')}
-    <p class="note" style="margin-top:12px">${L('Prices are Cairo market averages in December 2026 and they move. Weights are as bought: dry rice and lentils, raw meat. Swap any item for the same group and keep the grams.','الأسعار متوسطات سوق القاهرة في ديسمبر ٢٠٢٦ وبتتغير. الأوزان زي ما بتشتريها: رز وعدس ناشف، ولحمة نيئة. بدّل أي صنف بصنف من نفس المجموعة وبنفس الجرامات.')}</p>
+    <p class="note" style="margin-top:12px">${L('Weights are as bought: dry rice and lentils, raw meat. Swap any item for another in the same group and keep the grams.','الأوزان زي ما بتشتريها: رز وعدس ناشف، ولحمة نيئة. بدّل أي صنف بصنف من نفس المجموعة وبنفس الجرامات.')}</p>
+    ${priceLine()}
   </div>${waFooter()}`;
 }
 
@@ -1922,6 +2095,16 @@ function vAdmin(rows){
           (i.used_at?`<span class="badge sup">${L('used','مستخدم')}</span>`:
           `<button class="btn sm line" data-act="inviterevoke" data-code="${esc(i.code)}">${L('Revoke','الغي')}</button>`)}</td></tr>`).join('')}
       </tbody></table>`:`<p class="muted" style="padding:14px">${L('No codes yet.','مفيش أكواد لسه.')}</p>`}</div>
+    <div class="sec"><h2>${L('Food prices','أسعار الأكل')}</h2>
+      <span class="tiny faint">${L('EGP per kg','جنيه / كجم')}</span></div>
+    <div class="card">${(()=>{const p=priceInfo();
+      return `<div class="between" style="margin-bottom:8px"><b style="font-size:13px">${L('As of','آخر تحديث')}: ${p.label}</b>
+        ${p.stale?`<span class="badge" style="color:var(--warn)">${L('old','قديمة')}</span>`:''}</div>`;})()}
+      <div class="pgrid">${PRICE_FOODS.map(f=>`<label class="pcell"><span>${esc(L(f.en,f.ar))}</span>
+        <input type="number" inputmode="decimal" step="1" min="1" data-price="${f.id}" value="${Math.round(ENG.priceOf(f))}"></label>`).join('')}</div>
+      <button class="btn" style="margin-top:12px" data-act="saveprices">${L('Save prices','احفظ الأسعار')}</button>
+      <p class="note" style="margin-top:8px">${L('These are the foods the plan uses. Change what you know from the market and save; the day plan and the monthly cost follow.','دي الأكلات اللي الخطة بتستخدمها. غيّر اللي تعرفه من السوق واحفظ؛ خطة اليوم والتكلفة الشهرية بتتحدث.')}</p>
+    </div>
     <p class="note" style="margin-top:12px">${L('Trials and plans are enforced in the database rules. A locked account can still read its own history, but it cannot add or change anything, from the app or straight against the API.','التجربة والاشتراك متطبّقين في قواعد قاعدة البيانات. الحساب المقفول يقدر يقرأ تاريخه، بس ما يقدرش يضيف أو يعدّل أي حاجة، لا من التطبيق ولا من الـAPI.')}</p>
   </div>`;
 }
@@ -2311,6 +2494,17 @@ document.addEventListener('click',ev=>{
     case 'adminrefresh': loadAdmin(); break;
     case 'adminedit': openAdminEdit(d.uid); break;
     case 'adminsave': saveAdmin(d.uid); break;
+    case 'saveprices': {
+      const out={};
+      document.querySelectorAll('input[data-price]').forEach(inp=>{
+        const id=inp.getAttribute('data-price');
+        const v=parseFloat(String(inp.value).replace(',','.'));
+        if(isFinite(v)&&v>0) out[id]=Math.round(v*10)/10;
+      });
+      const now=new Date();
+      s.prices=out;
+      s.pricesAt=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
+      ST.save(); R(); toast(L('Prices saved','الأسعار اتحفظت')); break; }
     case 'basket': openBasket(); break;
     case 'release': if(s.plan){ s.plan.reviewed=true; s.plan.releasedAt=new Date().toISOString();
         ST.save(); R(); toast(L('Plan released','الخطة اعتُمدت')); } break;
