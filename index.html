@@ -989,20 +989,20 @@ function allPRs(sessions){
   }));
   return best;
 }
+function localISO(d){const x=new Date(d);const p=v=>String(v).padStart(2,'0');
+  return x.getFullYear()+'-'+p(x.getMonth()+1)+'-'+p(x.getDate());}
 function streak(sessions){
   const days=[...new Set(sessions.map(s=>s.date))].sort();
   if(!days.length) return {cur:0,best:0};
-  const dayMs=864e5, t=new Date(days[days.length-1]+'T00:00:00').getTime();
-  const today=new Date(); const todayStr=today.toISOString().slice(0,10);
-  let cur=0, cursor=new Date(todayStr+'T00:00:00').getTime();
   const set=new Set(days);
-  // allow today or yesterday as the anchor
-  if(!set.has(new Date(cursor).toISOString().slice(0,10))) cursor-=dayMs;
-  while(set.has(new Date(cursor).toISOString().slice(0,10))){ cur++; cursor-=dayMs; }
+  const cur0=new Date(); cur0.setHours(12,0,0,0);
+  if(!set.has(localISO(cur0))) cur0.setDate(cur0.getDate()-1);
+  let cur=0;
+  while(set.has(localISO(cur0))){ cur++; cur0.setDate(cur0.getDate()-1); }
   let best=0,run=1;
   for(let i=1;i<days.length;i++){
-    const a=new Date(days[i-1]+'T00:00:00').getTime(), b=new Date(days[i]+'T00:00:00').getTime();
-    if(Math.round((b-a)/dayMs)===1) run++; else { best=Math.max(best,run); run=1; }
+    const a=new Date(days[i-1]+'T12:00:00'), b=new Date(days[i]+'T12:00:00');
+    if(Math.round((b-a)/864e5)===1) run++; else { best=Math.max(best,run); run=1; }
   }
   best=Math.max(best,run);
   return {cur,best};
@@ -1233,7 +1233,8 @@ const mName=k=>{const m=MUSCLES.find(x=>x.k===k);return m?(L(m.en,m.ar)):k;};
 const eName=k=>{const e=EQUIP.find(x=>x.k===k);return e?(L(e.en,e.ar)):k;};
 const exName=ex=>ex?(L(ex.en,ex.ar)):L('Unknown','غير معروف');
 const dayName=d=>L(d.name,d.nameAr||d.name);
-const todayStr=()=>new Date().toISOString().slice(0,10);
+const todayStr=()=>{const d=new Date(),p=x=>String(x).padStart(2,'0');
+  return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());};
 const fmtDate=s=>{ try{ const d=new Date(s+'T00:00:00'); return d.toLocaleDateString(S.settings.lang==='ar'?'ar-EG':'en-GB',{day:'numeric',month:'short'});}catch(e){return s;} };
 
 function thumb(ex){ return `<div class="thumb">${window.FIG.svg(ex)}</div>`; }
@@ -2261,4 +2262,4 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 
 </script>
 </body>
-</html>
+  </html>
