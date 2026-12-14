@@ -949,6 +949,12 @@ function egyptDay(nut,profile,seed){
           pg=clampG(pf,(mealP-cf.p*cg/100-vegP)/(pf.p/100));
           cg=carbG();
         }
+        if(ff){
+          // the fat portion only covers what the protein and carbs do not already bring
+          fg=Math.max(0,Math.min(clampG(ff,(mealF-pf.f*pg/100-cf.f*cg/100-vegF)/(ff.f/100)),
+            DAYMAX[ff.id]||40,Math.max(5,mealF*1.35)));
+          cg=carbG();
+        }
         pg=r5(pg,pf.id==='egg'?50:5);
         fg=r5(fg,5);
         cg=r5(cg,['baladi','fino','rice','pasta','bulgur','oats','flour'].includes(cf.id)?25:50);
@@ -972,10 +978,15 @@ function egyptDay(nut,profile,seed){
           +repeat*1.6
           +((pf.id==='tuna'&&['dates','apple','banana'].includes(cf.id))?4:0)
           +((pf.id==='tuna'&&ff&&ff.id==='tahini')?4:0)
-          +((pf.id==='whitecheese'&&ff&&ff.id==='peanut')?1.5:0);
+          +((pf.id==='whitecheese'&&ff&&ff.id==='peanut')?1.5:0)
+          +((cf.id==='oats'&&vf&&['onion','okra','greenbeans','eggplant','zucchini','salad','tomato','cucumber'].includes(vf.id))?8:0)
+          +((cf.id==='oats'&&pf.id==='whitecheese')?2.5:0)
+          +((ff&&ff.g<10)?3:0)
+          +((ff&&foodUse[ff.id])?2.4:0);
         if(!best||score<best.score) best={score,items,cost};
       });
     });
+    best.items=best.items.filter(it=>!(it.f.role==='fat'&&it.g<10));
     best.items.forEach(it=>{ foodUse[it.f.id]=(foodUse[it.f.id]||0)+1; });
     const pItem=best.items.find(it=>it.f.role==='protein');
     if(pItem) catUse[catOf(pItem.f)]=(catUse[catOf(pItem.f)]||0)+1;
@@ -1126,6 +1137,62 @@ function egyptDay(nut,profile,seed){
       done=true; break;
     }
     if(!done) break;
+  }
+
+  // 5. last pass: nudge carbs and fat past their ceiling by up to 25% so the day lands on target
+  for(let pass=0;pass<4;pass++){
+    const t=sum();
+    const dK=nut.kcal-t.k, dF=nut.fat-t.f;
+    if(Math.abs(dK)<=25&&Math.abs(dF)<=4) break;
+    if(Math.abs(dF)>4){
+      const fats=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role==='fat') fats.push({m,it}); }));
+      if(fats.length){
+        fats.forEach(({m,it})=>{
+          const cap=Math.min(Math.ceil(LIM(it.f)[1]*1.25),(DAYMAX[it.f.id]||40)*1.25);
+          const want=r5(it.g+dF/(fats.length*(it.f.f/100)),5);
+          const g=Math.max(10,Math.min(cap,want));
+          if(g!==it.g) setG(m,it,g);
+        });
+      }else{
+        const host=meals.filter(m=>m.items.length<4).sort((a,b)=>a.totals.f-b.totals.f)[0];
+        if(host){
+          const ff=pickFat(EGY[host.slot].f,{},sd);
+          if(ff) host.items.push({f:ff,g:Math.max(10,Math.min(LIM(ff)[1],r5(dF/(ff.f/100),5)))});
+        }
+      }
+    }
+    const t2=sum();
+    const gap=nut.kcal-t2.k;
+    if(Math.abs(gap)>25){
+      const carbs=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role==='carb') carbs.push({m,it}); }));
+      if(carbs.length){
+        const per=gap/carbs.length;
+        carbs.forEach(({m,it})=>{
+          const cap=Math.ceil(LIM(it.f)[1]*1.25);
+          const want=r5(it.g+per/(it.f.k/100),25);
+          const g=Math.max(Math.max(25,LIM(it.f)[0]*0.6),Math.min(cap,want));
+          if(g!==it.g) setG(m,it,g);
+        });
+      }
+    }
+  }
+
+  // 6. still short? add a small fruit or nut side to the lightest meal rather than leave the day short
+  for(let pass=0;pass<3;pass++){
+    const t=sum();
+    const gap=nut.kcal-t.k;
+    if(gap<=40) break;
+    const sides=['banana','dates','orange','apple','peanut','tahini'].map(food).filter(Boolean)
+      .filter(f=>!foodUse[f.id]).sort((a,b)=>a.k-b.k);
+    const side=sides.find(f=>LIM(f)[0]*f.k/100<=gap+60);
+    if(!side) break;
+    const host=meals.slice().sort((a,b)=>a.totals.k-b.totals.k)[0];
+    if(!host) break;
+    const g=Math.max(LIM(side)[0],Math.min(LIM(side)[1],r5(gap/(side.k/100),25)));
+    const ex=host.items.find(it=>it.f.id===side.id);
+    if(ex) ex.g=Math.min(LIM(side)[1],ex.g+g);
+    else host.items.push({f:side,g});
+    host.items.forEach(it=>{ foodUse[it.f.id]=(foodUse[it.f.id]||0)+1; });
   }
 
   const tot=sum();
@@ -1852,11 +1919,11 @@ function vFood(){
       <text x="18" y="26" text-anchor="middle" style="font-size:4.6px;fill:var(--ink3)">${label}</text></svg>`;
   const perMonth=day.monthCost, budget=day.budget;
   return `<div class="hero"><span class="kick">${L('Nutrition','التغذية')}</span>
-    <h1>${nut.kcal} ${L('kcal','سعر')}</h1>
-    <p>${L('Egyptian food only, cheapest combination that still hits your numbers.','أكل مصري ١٠٠٪، وأرخص تركيبة توصّل لأرقامك.')}</p></div>
+    <h1>${T.k} ${L('kcal','سعر')}</h1>
+    <p>${L(`What the day actually adds up to. Target ${nut.kcal} kcal.`,`اللي يومك بيطلعه بالفعل. الهدف ${nut.kcal} سعر.`)}</p></div>
   <div class="wrap">
     <div class="card"><div class="row" style="gap:8px;justify-content:space-around">
-      ${ring(100,L('kcal','سعر'),nut.kcal)}
+      ${ring(T.k/nut.kcal*100,L('kcal','سعر'),T.k)}
       ${ring(T.p/nut.protein*100,L('protein','بروتين'),T.p+'g')}
       ${ring(T.c/nut.carbs*100,L('carbs','كارب'),T.c+'g')}
       ${ring(T.f/nut.fat*100,L('fat','دهون'),T.f+'g')}
@@ -2684,4 +2751,4 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 
 </script>
 </body>
-  </html>
+          </html>
