@@ -1812,7 +1812,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vProgress,vFood,vMe,vOnboard,vLock,vAdmin,thumb,
+window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vProgress,vFood,vMe,vOnboard,vLock,vAdmin,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW};
 })();
 
@@ -1912,7 +1912,7 @@ function openExercise(id,dayIdx){
   exerciseCtx={id,dayIdx,view:ex.view||'side'};
   const prs=E.allPRs(S().sessions)[id];
   const html=`
-    <div class="figwrap"><div id="bigfig" style="position:relative">${window.FIG.svg(Object.assign({},ex,{view:exerciseCtx.view}))}${figImg(ex)}</div>
+    <div class="figwrap"><div id="bigfig" style="position:relative">${window.FIG.svg(Object.assign({},ex,{view:exerciseCtx.view}))}${window.VIEWS.figImg(ex)}</div>
       <span class="figcap">${window.FIG.VIEW_LABEL[exerciseCtx.view]||''}</span></div>
     <div class="chips" style="margin-top:12px">
       <span class="chip on">${V.mName(ex.muscle)}</span><span class="chip">${V.eName(ex.eq)}</span>
@@ -2375,4 +2375,4 @@ if(document.readyState==='loading') document.addEventListener('DOMContentLoaded'
 
 </script>
 </body>
-       </html>
+            </html>
