@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261215-212107-c2fb720b";</script>
+<script>window.BUILD="20261215-212624-0e61fffe";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2914,12 +2914,23 @@ async function loadAdmin(){
   try{
     adminRows=await ST.Sync.adminList();
     try{ window.__invites=await ST.Sync.adminInvites(); }catch(e){ window.__invites=window.__invites||[]; }
-    // first run with the shared price table: his own numbers on this phone become the account's
+    // the prices he set on this phone become the account's, and the account's
+    // prices are what every client reads. If this phone has numbers the account
+    // does not, they go up now instead of being replaced by the defaults.
     try{
-      if(await ST.Sync.pricesEmpty()){
-        const seed=Object.assign({},S().prices||{});
-        if(Object.keys(seed).length) await ST.Sync.savePrices(seed);
-      } else { await ST.Sync.loadPrices(); }
+      const local=Object.assign({},S().prices||{});
+      const remote=await ST.Sync.loadPrices();
+      const rmap={}; (remote||[]).forEach(r=>{ rmap[r.food_id]=Number(r.price); });
+      const lk=Object.keys(local);
+      let differs=false;
+      if(lk.length){
+        if(!Object.keys(rmap).length) differs=true;
+        else lk.forEach(k=>{ if(Math.round(local[k])!==Math.round(rmap[k]||-1)) differs=true; });
+      }
+      if(differs){
+        await ST.Sync.savePrices(local);
+        toast(L('The prices on this phone are now the account\'s prices, so every client sees them.','الأسعار اللي على الموبايل ده بقت أسعار الحساب، فكل العملاء هيشوفوها.'));
+      }
     }catch(e){}
     go('admin');
   }
