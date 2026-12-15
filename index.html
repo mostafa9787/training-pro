@@ -1507,9 +1507,20 @@ const Sync={
         this.rest('body_weights?select=*&user_id=eq.'+me+'&order=date.desc&limit=500'),
         this.rest('subscriptions?select=*&user_id=eq.'+me)
       ]);
+      // the profile is the signed-in account's own, never whoever happens to be row 0.
+      // every row carries the uid it belongs to; a row from another account is dropped, not merged.
       if(prof&&prof[0]&&prof[0].data){
-        S.profile=Object.assign({},S.profile||{},prof[0].data);
-        if(prof[0].data.plan) S.plan=prof[0].data.plan;
+        const d=prof[0].data;
+        const owner=(S.profile&&S.profile.owner)||null;
+        const foreign=!!owner&&owner!==me;
+        if(foreign||!S.profile||(d.updatedAt||'')>=(S.profile.updatedAt||'')){
+          S.profile=Object.assign({},d,{owner:me});
+          S.plan=d.plan||null;
+        }else{
+          S.profile.owner=me;
+        }
+      }else if(S.profile&&S.profile.owner&&S.profile.owner!==me){
+        S.profile=null; S.plan=null;
       }
       if(Array.isArray(sess)){
         const byId={}; S.sessions.forEach(s=>byId[s.id]=s);
@@ -1534,7 +1545,7 @@ const Sync={
       name:s.name||'Session',sets:s.sets,updated_at:now}));
     const bw=S.bw.map(b=>({id:b.id,user_id:S.auth.user.id,date:b.date,kg:b.kg,updated_at:now}));
     try{
-      if(S.profile) await this.rest('profiles',{method:'POST',body:JSON.stringify({user_id:S.auth.user.id,data:Object.assign({},S.profile,{plan:S.plan||null}),updated_at:now})});
+      if(S.profile) await this.rest('profiles',{method:'POST',body:JSON.stringify({user_id:S.auth.user.id,data:Object.assign({},S.profile,{plan:S.plan||null,owner:S.auth.user.id}),updated_at:now})});
       if(rows.length) await this.rest('sessions',{method:'POST',body:JSON.stringify(rows)});
       if(bw.length) await this.rest('body_weights',{method:'POST',body:JSON.stringify(bw)});
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
@@ -1604,6 +1615,31 @@ const Sync={
   async adminUpdate(userId,patch){
     await this.rest('subscriptions?user_id=eq.'+encodeURIComponent(userId),
       {method:'PATCH',body:JSON.stringify(patch)});
+  },
+  /* change the signed-in account's own password: prove the current one first,
+     then let the auth server set the new one. The password never touches local state. */
+  async changePassword(current,next){
+    if(!S.auth) throw new Error('not_signed_in');
+    const email=((S.auth.user||{}).email||'');
+    if(!email) throw new Error('no_email');
+    const r=await fetch(CFG.url+'/auth/v1/token?grant_type=password',{method:'POST',
+      headers:{'Content-Type':'application/json',apikey:CFG.anonKey},
+      body:JSON.stringify({email:email,password:current})});
+    if(!r.ok) throw new Error('bad_current');
+    const d=await r.json(); this.setSession(d);
+    const u=await fetch(CFG.url+'/auth/v1/user',{method:'PUT',
+      headers:{'Content-Type':'application/json',apikey:CFG.anonKey,Authorization:'Bearer '+S.auth.access_token},
+      body:JSON.stringify({password:next})});
+    if(!u.ok){ const e=await u.json().catch(()=>({})); throw new Error(e.msg||e.error_description||e.error||'update_failed'); }
+    try{ await this.rest('rpc/clear_my_must_change',{method:'POST',body:'{}'}); }catch(e){}
+    if(S.sub) S.sub.must_change=false;
+    save(); return true;
+  },
+  /* admin only: the server checks the caller's role before it sets anything */
+  async adminSetTempPassword(email,temp){
+    const r=await this.rest('rpc/admin_set_temp_password',{method:'POST',
+      body:JSON.stringify({p_email:email,p_password:temp})});
+    return r===true||r==='true'||(r&&r.ok===true);
   }
 };
 
@@ -1619,6 +1655,7 @@ function subState(){
   const ends=Math.max(trial,plan);
   const daysLeft=ends?Math.max(0,Math.ceil((ends-now)/864e5)):0;
   return {mode:'cloud',active,daysLeft,trialEnds:s.trial_ends_at,planEnds:s.plan_ends_at,status:s.status||'trial',
+    mustChange:!!s.must_change,
     role:s.role||'user',isAdmin:(s.role==='admin')||((CFG.adminEmails||[]).includes((S.auth.user||{}).email))};
 }
 
@@ -2113,6 +2150,11 @@ function vMe(){
           ${sync.state==='error'?`<span class="tiny" style="color:var(--bad)">${L('Sync failed','فشلت المزامنة')}</span>`:''}
         </div>`:`<button class="btn sm ghost" style="margin-top:10px" data-act="auth">${L('Sign in / create account','تسجيل دخول / حساب جديد')}</button>`}
     </div>
+      ${S.auth?`<div class="card">
+        <div class="between"><b>${L('Password','الباسورد')}</b><span class="tiny faint">${esc((S.auth.user||{}).email||'')}</span></div>
+        <p class="note" style="margin-top:8px">${L('Change the password you sign in with. You need your current password to do it.','غيّر الباسورد اللي بتدخل بيه. محتاج الباسورد الحالي عشان تعملها.')}</p>
+        <button class="btn sm ghost" style="margin-top:10px" data-act="chpassopen">${L('Change password','غيّر الباسورد')}</button>
+      </div>`:''}
     ${st.mode==='cloud'?`<div class="card">
       <div class="between"><b>${L('Subscription','الاشتراك')}</b>
         <span class="pill">${st.active?L('Active','مفعّل'):L('Locked','مقفول')}</span></div>
@@ -2296,6 +2338,28 @@ function vPlans(){
 
 
 
+/* ---------- change password (also the forced screen after an admin reset) ---------- */
+function pwFields(){
+  return `<label class="field"><span>${L('Current password','الباسورد الحالي')}</span>
+      <input class="input" id="pwcur" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false"></label>
+    <label class="field"><span>${L('New password','الباسورد الجديد')}</span>
+      <input class="input" id="pwnew" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+    <label class="field"><span>${L('Confirm the new password','أكد الباسورد الجديد')}</span>
+      <input class="input" id="pwnew2" type="password" autocomplete="new-password" autocapitalize="off" spellcheck="false"></label>
+    <p class="note">${L('8 characters or more. Nothing is stored on this phone.','٨ حروف أو أكتر. مفيش حاجة بتتخزن على الموبايل ده.')}</p>`;
+}
+function vChpass(){
+  return `<div class="hero" style="padding-top:44px"><span class="kick">${L('Training System Pro','نظام التدريب برو')}</span>
+    <h1>${L('Set a new password','حدد باسورد جديد')}</h1>
+    <p>${L('Mostafa gave you a temporary password. Pick your own now and keep going.','مصطفى ادالك باسورد مؤقت. حدد باسورد بتاعك دلوقتي وكمّل.')}</p></div>
+  <div class="wrap">
+    <div class="card">${pwFields()}
+      <button class="btn" style="margin-top:10px" data-act="chpass">${L('Save and continue','احفظ وكمّل')}</button>
+      <button class="btn sm ghost" style="margin-top:8px" data-act="signout">${L('Sign out','خروج')}</button>
+    </div>
+  </div>${waFooter()}`;
+}
+
 /* ---------- account gate: nothing works without a session ---------- */
 function vAuthGate(){
   return `<div class="hero" style="padding-top:64px"><span class="kick">${L('Training System Pro','نظام التدريب برو')}</span>
@@ -2445,7 +2509,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vAuthGate,vAdmin,vPayments,vCoach,thumb,figImg,
+window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -2475,7 +2539,9 @@ function render(){
     return;
   }
   let body='';
-  if(route==='coach'){ body=V.vCoach(coachData); }
+  if(st.mustChange&&route!=='chpass'){ route='chpass'; }
+  if(route==='chpass'){ body=V.vChpass(); }
+  else if(route==='coach'){ body=V.vCoach(coachData); }
   else if(route==='payments'){ body=V.vPayments(adminRows,payList); }
   else if(route==='admin'){ body=V.vAdmin(adminRows); }
   else if(st.mode==='cloud'&&!st.active){ body=V.vLock(); }
@@ -2484,8 +2550,8 @@ function render(){
     const map={today:V.vToday,plan:V.vPlan,lib:V.vLib,body:V.vBody,prog:V.vProgress,food:V.vFood,me:V.vMe,plans:V.vPlans};
     body=(map[route]||V.vToday)();
   }
-  const nav=(route==='onboard'||route==='admin')?'':V.tabs(route);
-  const top=(route==='onboard'||route==='admin')?'':V.topbar();
+  const nav=(route==='onboard'||route==='admin'||route==='chpass')?'':V.tabs(route);
+  const top=(route==='onboard'||route==='admin'||route==='chpass')?'':V.topbar();
   document.getElementById('app').innerHTML=top+body+nav+`<div class="timer" id="timerbar"></div>`;
   renderTimer();
 }
@@ -2649,7 +2715,8 @@ function finishOnboard(){
     equipment:d.equipment||['barbell','dumbbell','cable','machine','bodyweight'],
     injuries:d.injuries||[], avoid:(d.avoid||[]).filter(Boolean),
     activity:d.activity||'light', meals:parseInt(d.meals,10)||4, dislikes:d.dislikes||'',
-    updatedAt:new Date().toISOString()
+    updatedAt:new Date().toISOString(),
+    owner:(S().auth&&S().auth.user)?S().auth.user.id:null
   };
   s.profile=profile;
   s.plan=E.buildPlan(profile);
@@ -2839,6 +2906,17 @@ document.addEventListener('click',ev=>{
     case 'bwlog': openBw(); break;
     case 'bwsave': saveBw(); break;
     case 'auth': openAuth(); break;
+    case 'chpassopen': openChangePw(); break;
+    case 'chpass': doChangePw(); break;
+    case 'temppw': openTempPw(d.uid); break;
+    case 'temppwgen': doTempPw(d.uid); break;
+    case 'copytemp': {
+      const pw=String(d.pw||'');
+      const done=()=>toast(L('Copied','اتنسخ'));
+      try{ if(navigator.clipboard&&navigator.clipboard.writeText){ navigator.clipboard.writeText(pw).then(done,()=>toast(pw)); } else toast(pw); }
+      catch(e){ toast(pw); }
+      break;
+    }
     case 'signin': doAuth('in'); break;
     case 'signup': doAuth('up'); break;
     case 'signout': ST.Sync.signOut(); route='today'; render(); toast(L('Signed out','خرجت')); break;
@@ -3052,6 +3130,9 @@ function openAdminEdit(uid){
       <button class="btn sm ghost" data-act="addextend" data-uid="${uid}" data-m="3">+3 ${L('months','شهور')}</button>
       <button class="btn sm danger" data-act="adblock" data-uid="${uid}">${L('Block','إيقاف')}</button>
     </div>
+    <div class="row" style="gap:8px;margin-top:10px">
+      <button class="btn sm line" data-act="temppw" data-uid="${uid}">${L('Temporary password','باسورد مؤقت')}</button>
+    </div>
     <p class="note" style="margin-top:10px">${L('Changing these dates changes what the database lets the account read.','تغيير التواريخ دي بيغيّر اللي قاعدة البيانات بتسمح للحساب يقراه.')}</p>`);
 }
 async function saveAdmin(uid){
@@ -3063,6 +3144,68 @@ async function saveAdmin(uid){
   patch.status=plan&&new Date(plan).getTime()>Date.now()?'active':'trial';
   try{ await ST.Sync.adminUpdate(uid,patch); closeSheet(); loadAdmin(); toast(L('Updated','اتحدّث')); }
   catch(e){ toast(L('Update failed','فشل التحديث')); }
+}
+
+function openChangePw(){
+  openSheet(L('Change password','غيّر الباسورد'), V.pwFields()+
+    `<button class="btn" style="margin-top:10px" data-act="chpass">${L('Save new password','احفظ الباسورد الجديد')}</button>`);
+}
+async function doChangePw(){
+  const g=id=>String((document.getElementById(id)||{}).value||'');
+  const cur=g('pwcur'), nw=g('pwnew'), nw2=g('pwnew2');
+  if(!cur||!nw){ toast(L('Fill the current and the new password','اكتب الباسورد الحالي والجديد')); return; }
+  if(nw.length<8){ toast(L('The new password is too short (8 characters minimum)','الباسورد الجديد قصير (٨ حروف على الأقل)')); return; }
+  if(nw!==nw2){ toast(L('The two new passwords do not match','الباسوردين الجداد مش زي بعض')); return; }
+  if(nw===cur){ toast(L('The new password has to be different','الباسورد الجديد لازم يكون مختلف')); return; }
+  const forced=(route==='chpass');
+  try{
+    await ST.Sync.changePassword(cur,nw);
+    if(forced){ route = S().profile?'today':'onboard'; }
+    closeSheet(); window.scrollTo(0,0); render();
+    toast(L('Password changed','الباسورد اتغيّر'));
+  }catch(e){
+    const m=String((e&&e.message)||e);
+    toast(/bad_current/.test(m)?L('The current password is wrong','الباسورد الحالي غلط')
+      :/not_signed_in/.test(m)?L('Sign in again first','ادخل تاني الأول')
+      :L('The password was not changed','الباسورد ما اتغيّرش')+(m?': '+m.slice(0,70):''));
+  }
+}
+/* ---- admin: temporary password for a locked-out client ---- */
+function genPass(){
+  const c='ABCDEFGHJKLMNPQRSTUVWXYZ23456789abcdefghijkmnpqrstuvwxyz';
+  let s='';
+  for(let i=0;i<10;i++) s+=c[Math.floor(Math.random()*c.length)];
+  return s;
+}
+function openTempPw(uid){
+  const r=(adminRows||[]).find(x=>x.user_id===uid)||{};
+  openSheet(L('Temporary password','باسورد مؤقت'),
+    `<div class="kv"><span>${L('Client','العميل')}</span><b>${esc(r.email||'')}</b></div>
+    <p class="note" style="margin-top:8px">${L('Make a temporary password, send it to him yourself, and he has to change it the moment he signs in. This does not use email.','اعمل باسورد مؤقت، ابعتهوله بنفسك، ولازم يغيّره أول ما يدخل. ده مش بيعتمد على الإيميل.')}</p>
+    <button class="btn" style="margin-top:10px" data-act="temppwgen" data-uid="${esc(uid)}">${L('Make a temporary password','اعمل باسورد مؤقت')}</button>
+    <div id="temppwout"></div>`);
+}
+async function doTempPw(uid){
+  const r=(adminRows||[]).find(x=>x.user_id===uid)||{};
+  const email=r.email||'';
+  const out=document.getElementById('temppwout');
+  if(!email){ toast(L('No email on this account','مفيش إيميل على الحساب ده')); return; }
+  const pw=genPass();
+  if(out) out.innerHTML=`<p class="note">${L('Working','بيشتغل')}…</p>`;
+  try{
+    const ok=await ST.Sync.adminSetTempPassword(email,pw);
+    if(!ok) throw new Error('refused');
+    if(out) out.innerHTML=`<div class="card" style="margin-top:10px">
+      <div class="tiny faint">${L('Shown once. Send it to him now.','بيظهر مرة واحدة. ابعتهوله دلوقتي.')}</div>
+      <div style="font-size:22px;font-weight:700;letter-spacing:2px;margin:8px 0">${esc(pw)}</div>
+      <button class="btn sm ghost" data-act="copytemp" data-pw="${esc(pw)}">${L('Copy','انسخ')}</button>
+      <p class="note" style="margin-top:8px">${L('He is asked to change it the next time he signs in.','هيتطلب منه يغيّره أول ما يدخل.')}</p></div>`;
+    toast(L('Temporary password is ready','الباسورد المؤقت جاهز'));
+  }catch(e){
+    if(out) out.innerHTML='';
+    const m=String((e&&e.message)||e);
+    toast(L('Could not set it','مش قادر أعمله')+(/not_authorized|denied|permission/i.test(m)?' — '+L('admin only','أدمن بس'):': '+m.slice(0,70)));
+  }
 }
 
 function openBasket(){
