@@ -2873,7 +2873,11 @@ async function doAuth(kind){
     if(!S().auth){ toast(L('Check your email to confirm the account','افتح إيميلك لتأكيد الحساب')); return; }
     await ST.Sync.loadSub();
     await ST.Sync.pushAll();
-    if(S().profile) route='today';   // the server profile is the source of truth, never re-ask for it
+    // the server profile is the source of truth, never re-ask for it
+    if(S().profile){
+      if(!S().plan){ S().plan=E.buildPlan(S().profile); ST.save(); }
+      route='today';
+    }
     closeSheet(); R(); toast(L('Signed in','تم الدخول'));
   }catch(e){
     const msg=String(e.message||e);
@@ -2957,7 +2961,10 @@ async function boot(){
   // signed in = straight to the data. their profile comes back from the server,
   // so a new phone never has to walk through onboarding again.
   if(s.auth){ ST.Sync.refresh(); ST.Sync.pullAll().then(()=>{
-    if(S().profile&&route==='onboard') route='today';
+    if(S().profile){
+      if(!S().plan){ S().plan=E.buildPlan(S().profile); ST.save(); }
+      if(route==='onboard') route='today';
+    }
     ST.Sync.loadSub().then(()=>R());
   }); }
   if(!s.profile && !s.auth) route='onboard';
