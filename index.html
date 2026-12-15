@@ -313,6 +313,16 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 .teaser{position:relative;overflow:hidden}
 .teaser .blur{filter:blur(6px);opacity:.55;pointer-events:none;user-select:none}
 .teaser .lockrow{position:absolute;inset:0;display:grid;place-items:center}
+
+/* sign-in / admin gate at the top of the profile */
+.btn.gate{display:flex;align-items:center;gap:12px;width:100%;text-align:start;padding:14px 16px;
+  background:var(--card);border:1px solid var(--line2);border-radius:var(--r);color:var(--ink)}
+.btn.gate.admin{background:color-mix(in srgb,var(--acc) 14%,var(--card));border-color:color-mix(in srgb,var(--acc) 45%,transparent)}
+.btn.gate .gicon{font-size:20px;line-height:1}
+.btn.gate .gtxt{display:flex;flex-direction:column;gap:2px;flex:1}
+.btn.gate .gtxt b{font-size:15px}
+.btn.gate .gtxt small{font-size:11.5px;color:var(--ink3);font-weight:500}
+.btn.gate .gchev{font-size:20px;color:var(--ink3)}
 </style>
 </head>
 <body>
@@ -2044,7 +2054,21 @@ function vMe(){
   const nut=p.weight?ENG.nutrition(p):null;
   const cloud=window.STORE.hasCloud;
   const sync=S.sync||{};
-  return `<div class="hero"><span class="kick">${L('Profile','ملفي')}</span>
+  const isAdmin=!!(st&&st.isAdmin);
+  const gate=(!S.auth)
+    ? `<div class="wrap" style="padding-top:12px"><button class="btn gate" data-act="auth">
+        <span class="gicon">👤</span>
+        <span class="gtxt"><b>${L('Sign in','تسجيل دخول')}</b>
+          <small>${L('Your account, your plan and your data on the server','حسابك وخطتك وبياناتك على السيرفر')}</small></span>
+        <span class="gchev">›</span></button></div>`
+    : (isAdmin
+      ? `<div class="wrap" style="padding-top:12px"><button class="btn gate admin" data-act="admin">
+          <span class="gicon">🛠</span>
+          <span class="gtxt"><b>${L('Admin','لوحة الأدمن')}</b>
+            <small>${L('Accounts, clients and their training','الحسابات والعملاء وتمارينهم')}</small></span>
+          <span class="gchev">›</span></button></div>`
+      : '');
+  return `${gate}<div class="hero"><span class="kick">${L('Profile','ملفي')}</span>
     <h1>${esc(p.name||L('Your profile','ملفك'))}</h1>
     <p>${p.sex?`${p.sex==='m'?L('Male','ذكر'):L('Female','أنثى')} · ${p.age||'—'} ${L('y','سنة')} · ${p.height||'—'} cm · ${p.weight||'—'} kg`:L('No profile yet','مفيش ملف لسه')}</p>
     <div class="chips">
