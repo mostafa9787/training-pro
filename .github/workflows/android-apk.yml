@@ -43,6 +43,17 @@ jobs:
           file app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
           ls -la app/src/main/res/mipmap-xxxhdpi/
 
+      - name: Publish assetlinks.json for the app id
+        run: |
+          mkdir -p .well-known
+          python3 -c "import json;json.dump([{'relation':['delegate_permission/common.handle_all_urls'],'target':{'namespace':'android_app','package_name':'io.github.mostafa9787.trainingpro','sha256_cert_fingerprints':['FA:28:61:F2:05:4D:E0:96:9E:5A:B2:C1:D7:1D:70:9D:D0:A9:E8:CF:D9:4B:5B:C2:39:7E:EC:4D:82:FD:9A:7A']}}],open('.well-known/assetlinks.json','w'),indent=2)"
+          touch .nojekyll
+          cat .well-known/assetlinks.json
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add .well-known/assetlinks.json .nojekyll
+          if git diff --cached --quiet; then echo "assetlinks already up to date"; else git commit -m "Publish assetlinks.json for the Android app"; git push; fi
+
       - name: Build unsigned release APK
         run: gradle --no-daemon :app:assembleRelease
 
