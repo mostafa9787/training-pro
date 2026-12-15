@@ -44,11 +44,17 @@ jobs:
           rm -rf icons && mkdir -p icons
           unzip -o -q /tmp/icons.zip -d icons
           ls -la icons
-          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-            d="${pair%%:*}"; s="${pair##*:}"
-            mkdir -p "app/src/main/res/mipmap-$d"
-            convert icons/icon-512.png -resize "${s}x${s}" "app/src/main/res/mipmap-$d/ic_launcher.png"
-          done
+          python3 -m pip install --quiet pillow
+          python3 - <<'PYICON'
+          import os
+          from PIL import Image
+          src = Image.open('icons/icon-512.png')
+          for d, s in [('mdpi', 48), ('hdpi', 72), ('xhdpi', 96), ('xxhdpi', 144), ('xxxhdpi', 192)]:
+              out = f'app/src/main/res/mipmap-{d}'
+              os.makedirs(out, exist_ok=True)
+              src.resize((s, s), Image.LANCZOS).save(f'{out}/ic_launcher.png')
+          print('launcher icons written')
+          PYICON
           ls -la app/src/main/res/mipmap-xxxhdpi/
           python3 - <<'PY'
           import json, re
@@ -117,6 +123,8 @@ jobs:
           arch: x86_64
           profile: pixel_6
           disable-animations: true
+          emulator-boot-timeout: 1800
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot -camera-back none
           script: |
             set -x
             curl -L -o /tmp/app.apk "${{ inputs.apk_url }}"
