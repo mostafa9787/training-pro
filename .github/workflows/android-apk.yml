@@ -33,14 +33,12 @@ jobs:
           ls -la
           head -3 app/src/main/AndroidManifest.xml
 
-      - name: Icons and theme colours
+      - name: App icon from the app itself
         run: |
-          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
-            d=${pair%%:*}; s=${pair##*:}
-            mkdir -p app/src/main/res/mipmap-$d
-            convert icons/icon-512.png -resize ${s}x${s} app/src/main/res/mipmap-$d/ic_launcher.png
-          done
-          find app/src/main/res -name ic_launcher.png | sort
+          mkdir -p app/src/main/res/mipmap-xxxhdpi
+          python3 -c "import re,base64;h=open('index.html').read();m=re.search(r'apple-touch-icon\" href=\"data:image/png;base64,([^\"]+)',h);open('app/src/main/res/mipmap-xxxhdpi/ic_launcher.png','wb').write(base64.b64decode(m.group(1)))"
+          file app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          ls -la app/src/main/res/mipmap-xxxhdpi/
 
       - name: Build unsigned release APK
         run: gradle --no-daemon :app:assembleRelease
