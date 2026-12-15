@@ -1,5 +1,9 @@
-const CACHE = 'training-pro-v2';
-const SHELL = ['./', './index.html', './config.js', './manifest.webmanifest',
+/* Training System Pro service worker.
+   HTML is never served from cache while the device is online: every navigation
+   goes to the network with no-store, and a copy is kept only as an offline
+   fallback. A new build therefore arrives on the next launch, no clearing. */
+const CACHE = 'training-pro-v3';
+const SHELL = ['./config.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
   './icons/apple-touch-icon-180.png', './icons/favicon-32.png'];
 self.addEventListener('install', e => {
@@ -10,17 +14,29 @@ self.addEventListener('activate', e => {
     .then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
+self.addEventListener('message', e => { if (e.data === 'skip') self.skipWaiting(); });
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
+  const isDoc = req.mode === 'navigate' || /\/index\.html$/.test(url.pathname) || url.pathname.endsWith('/training-pro/');
+  if (isDoc) {
+    e.respondWith(
+      fetch(req, { cache: 'no-store' }).then(res => {
+        const copy = res.clone();
+        caches.open(CACHE).then(c => c.put('./index.html', copy)).catch(()=>{});
+        return res;
+      }).catch(() => caches.match('./index.html', { ignoreSearch: true })
+        .then(hit => hit || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } })))
+    );
+    return;
+  }
   e.respondWith(
     fetch(req).then(res => {
       const copy = res.clone();
-      caches.open(CACHE).then(c => c.put(req, copy));
+      caches.open(CACHE).then(c => c.put(req, copy)).catch(()=>{});
       return res;
-    }).catch(() => caches.match(req, { ignoreSearch: true })
-      .then(hit => hit || (req.mode === 'navigate' ? caches.match('./index.html') : Response.error())))
+    }).catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || Response.error()))
   );
 });
