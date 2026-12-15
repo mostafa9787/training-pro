@@ -1434,7 +1434,7 @@ const Sync={
       const r=await fetch(CFG.url+'/auth/v1/token?grant_type=refresh_token',{method:'POST',
         headers:{'Content-Type':'application/json',apikey:CFG.anonKey},
         body:JSON.stringify({refresh_token:S.auth.refresh_token})});
-      if(!r.ok) return false;
+      if(!r.ok){ S.auth=null; S.sessionExpired=true; save(); return false; }
       const d=await r.json(); this.setSession(d); return true;
     }catch(e){ return false; }
   },
@@ -1520,7 +1520,7 @@ const Sync={
       name:s.name||'Session',sets:s.sets,updated_at:now}));
     const bw=S.bw.map(b=>({id:b.id,user_id:S.auth.user.id,date:b.date,kg:b.kg,updated_at:now}));
     try{
-      if(S.profile) await this.rest('profiles',{method:'POST',body:JSON.stringify({user_id:S.auth.user.id,data:S.profile,updated_at:now})});
+      if(S.profile) await this.rest('profiles',{method:'POST',body:JSON.stringify({user_id:S.auth.user.id,data:Object.assign({},S.profile,{plan:S.plan||null}),updated_at:now})});
       if(rows.length) await this.rest('sessions',{method:'POST',body:JSON.stringify(rows)});
       if(bw.length) await this.rest('body_weights',{method:'POST',body:JSON.stringify(bw)});
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
@@ -1531,6 +1531,20 @@ const Sync={
     if(!S.auth) return null;
     try{ const r=await this.rest('subscriptions?select=*'); S.sub=(r&&r[0])||null; save(); return S.sub; }
     catch(e){ return null; }
+  },
+  async coachClient(uid){
+    const [prof,sess,bw,sub,notes]=await Promise.all([
+      this.rest('profiles?select=*&user_id=eq.'+uid),
+      this.rest('sessions?select=*&user_id=eq.'+uid+'&order=date.desc&limit=60'),
+      this.rest('body_weights?select=*&user_id=eq.'+uid+'&order=date.desc&limit=60'),
+      this.rest('subscriptions?select=*&user_id=eq.'+uid),
+      this.rest('coach_notes?select=*&user_id=eq.'+uid)
+    ]);
+    return {profile:(prof&&prof[0]&&prof[0].data)||null, sessions:sess||[], bw:bw||[],
+      sub:(sub&&sub[0])||null, note:(notes&&notes[0]&&notes[0].note)||''};
+  },
+  async saveCoachNote(uid,note){
+    await this.rest('coach_notes',{method:'POST',body:JSON.stringify({user_id:uid,note:note||'',updated_at:new Date().toISOString()})});
   },
   async adminList(){
     return this.rest('subscriptions?select=*&order=created_at.desc');
@@ -1547,6 +1561,12 @@ const Sync={
   },
   async adminRevokeInvite(code){
     await this.rest('invites?code=eq.'+encodeURIComponent(code),{method:'PATCH',body:JSON.stringify({revoked:true})});
+  },
+  async loadPlans(){
+    try{ const r=await this.rest('plans?select=*&active=eq.true&order=sort.asc');
+      if(r&&r.length){ S.plans=r.map(x=>({id:x.id,name:x.name,nameEn:x.name_en,days:x.days,price:x.price,note:x.note||''})); save(); }
+    }catch(e){}
+    return S.plans||null;
   },
   async adminUpdate(userId,patch){
     await this.rest('subscriptions?user_id=eq.'+encodeURIComponent(userId),
@@ -2188,7 +2208,7 @@ function vLock(){
 }
 function plansBody(){
   const st=window.STORE.subState();
-  const plans=(window.DATA&&window.DATA.PLANS)||[];
+  const plans=((window.STORE.state&&window.STORE.state.plans&&window.STORE.state.plans.length)?window.STORE.state.plans:((window.DATA&&window.DATA.PLANS)||[]));
   const B=(window.DATA&&window.DATA.BENEFITS)||[];
   const PAY=(window.DATA&&window.DATA.PAY)||{wa:'201157766126'};
   const wa=t=>'https://wa.me/'+PAY.wa+'?text='+encodeURIComponent(t);
@@ -2227,6 +2247,51 @@ function vPlans(){
   ${plansBody()}`;
 }
 
+
+/* ---------- Coach view (admin reading one client) ---------- */
+function vCoach(d){
+  d=d||{};
+  const p=d.profile||{}, plan=p.plan||null, ses=d.sessions||[], bw=d.bw||[];
+  const now=Date.now();
+  const wk=ses.filter(x=>now-new Date(x.date).getTime()<7*864e5).length;
+  const wk2=ses.filter(x=>{const t=now-new Date(x.date).getTime();return t>=7*864e5&&t<14*864e5;}).length;
+  const totalSets=ses.reduce((a,x)=>a+((x.sets||[]).length),0);
+  const vol=ses.reduce((a,x)=>a+(x.sets||[]).reduce((b,st)=>b+((st.kg||0)*(st.reps||0)),0),0);
+  const lastBw=bw[0], firstBw=bw[bw.length-1];
+  const delta=(lastBw&&firstBw&&bw.length>1)?(lastBw.kg-firstBw.kg):null;
+  const goal=window.ENG&&p?null:null;
+  return `<div class="top"><div class="topin"><button class="iconbtn" data-act="tab" data-v="me">‹</button>
+    <div class="bname">${esc((d.sub&&d.sub.email)||'')}<small>${L('Client','عميل')}</small></div>
+    <div class="spacer"></div><button class="iconbtn" data-act="adminrefresh">↻</button></div></div>
+  <div class="wrap" style="padding-top:14px">
+    <div class="card"><div class="row" style="justify-content:space-between">
+      <div><div class="tiny faint">${L('Last 7 days','آخر ٧ أيام')}</div><b style="font-size:20px">${wk}</b> <span class="tiny faint">${L('sessions','حصة')}</span></div>
+      <div><div class="tiny faint">${L('Week before','الأسبوع اللي قبله')}</div><b style="font-size:20px">${wk2}</b> <span class="tiny faint">${L('sessions','حصة')}</span></div>
+      <div><div class="tiny faint">${L('Sets logged','سِتات مسجلة')}</div><b style="font-size:20px">${totalSets}</b></div>
+      <div><div class="tiny faint">${L('Volume','الحجم')}</div><b style="font-size:20px">${Math.round(vol/1000)}k</b> <span class="tiny faint">kg</span></div>
+    </div></div>
+    <div class="card" style="margin-top:10px">
+      <div class="kv"><span>${L('Status','الحالة')}</span><b>${esc((d.sub&&d.sub.status)||'—')}</b></div>
+      <div class="kv"><span>${L('Paid until','مدفوع لحد')}</span><b>${(d.sub&&d.sub.plan_ends_at)?fmtDate(d.sub.plan_ends_at.slice(0,10)):'—'}</b></div>
+      <div class="kv"><span>${L('Trial ends','نهاية التجربة')}</span><b>${(d.sub&&d.sub.trial_ends_at)?fmtDate(d.sub.trial_ends_at.slice(0,10)):'—'}</b></div>
+      <div class="kv"><span>${L('Goal','الهدف')}</span><b>${esc(goalName?goalName(p.goal||''):(p.goal||'—'))}</b></div>
+      <div class="kv"><span>${L('Bodyweight','الوزن')}</span><b>${lastBw?lastBw.kg+' kg':'—'}${delta!=null?` <span class="tiny faint">(${delta>0?'+':''}${delta.toFixed(1)} ${L('since start','من البداية')})</span>`:''}</b></div>
+    </div>
+    <div class="sec"><h2>${L('Plan','الخطة')}</h2><span class="tiny faint">${plan&&plan.days?plan.days.filter(x=>!x.rest).length+' '+L('training days','أيام تمرين'):'—'}</span></div>
+    ${plan&&plan.days?plan.days.map((dd,i)=>`<div class="card" style="margin-bottom:8px">
+      <div class="between"><b>${esc(dd.name||(L('Day','يوم')+' '+(i+1)))}</b><span class="tiny faint">${(dd.items||[]).length} ${L('exercises','تمرين')}</span></div>
+      <div class="tiny faint" style="margin-top:4px">${(dd.items||[]).map(it=>esc(exName?exName(it.id):it.id)).join(' · ')}</div></div>`).join(''):`<p class="note">${L('No plan saved yet.','مفيش خطة محفوظة لسه.')}</p>`}
+    <div class="sec"><h2>${L('Recent sessions','آخر الحصص')}</h2></div>
+    ${ses.length?ses.slice(0,12).map(x=>`<div class="card" style="margin-bottom:8px">
+      <div class="between"><b>${esc(x.name||'Session')}</b><span class="tiny faint">${(x.date||'').slice(0,10)}</span></div>
+      <div style="margin-top:6px">${(x.sets||[]).map(st=>`<div class="kv" style="padding:3px 0"><span>${esc(exName?exName(st.ex||st.exId||''):(st.ex||st.exId||''))}</span>
+        <span class="num">${st.kg||0} kg × ${st.reps||0}${st.rpe?' @'+st.rpe:''}</span></div>`).join('')||'<span class="tiny faint">—</span>'}</div></div>`).join(''):`<p class="note">${L('No sessions logged yet.','مفيش حصص مسجلة.')}</p>`}
+    <div class="sec"><h2>${L('Your note for him','ملاحظتك له')}</h2></div>
+    <div class="card"><textarea class="input" id="coachnote" rows="3" placeholder="${L('Anything you want him to see','أي حاجة عايزه يشوفها')}">${esc(d.note||'')}</textarea>
+      <button class="btn sm" style="margin-top:8px" data-act="coachsave" data-uid="${esc(d.uid||'')}">${L('Save note','احفظ الملاحظة')}</button></div>
+  </div>`;
+}
+
 /* ---------- Admin ---------- */
 function vAdmin(rows){
   return `<div class="top"><div class="topin"><button class="iconbtn" data-act="tab" data-v="me">‹</button>
@@ -2238,7 +2303,8 @@ function vAdmin(rows){
       ${rows.map(r=>`<tr><td>${esc(r.email||r.user_id.slice(0,8))}<div class="tiny faint">${(r.created_at||'').slice(0,10)}</div></td>
         <td><span class="badge ${r.status==='active'?'pr':''}">${r.status||'trial'}</span></td>
         <td class="r">${((r.plan_ends_at||r.trial_ends_at)||'').slice(0,10)||'—'}
-          <div><button class="btn sm line" data-act="adminedit" data-uid="${r.user_id}">${L('Edit','تعديل')}</button></div></td></tr>`).join('')}
+          <div><button class="btn sm" data-act="adminview" data-uid="${r.user_id}">${L('Open','افتح')}</button>
+          <button class="btn sm line" data-act="adminedit" data-uid="${r.user_id}">${L('Edit','تعديل')}</button></div></td></tr>`).join('')}
       </tbody></table>`:`<p class="muted" style="padding:14px">${L('No accounts yet.','مفيش حسابات لسه.')}</p>`}</div>
     <div class="sec"><h2>${L('Invite codes','أكواد الدعوة')}</h2>
       <span class="link" data-act="invitegen">${L('Generate','كوّد جديد')}</span></div>
@@ -2264,7 +2330,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vAdmin,thumb,figImg,
+window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vAdmin,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -2289,7 +2355,8 @@ function render(){
   applyTheme();
   const s=S(), st=ST.subState();
   let body='';
-  if(route==='admin'){ body=V.vAdmin(adminRows); }
+  if(route==='coach'){ body=V.vCoach(coachData); }
+  else if(route==='admin'){ body=V.vAdmin(adminRows); }
   else if(st.mode==='cloud'&&!st.active){ body=V.vLock(); }
   else if(route==='onboard'){ body=V.vOnboard(); }
   else{
@@ -2557,7 +2624,12 @@ async function loadAdmin(){
     try{ window.__invites=await ST.Sync.adminInvites(); }catch(e){ window.__invites=window.__invites||[]; }
     go('admin');
   }
-  catch(e){ toast(L('Could not load accounts','مش قادر أجيب الحسابات')); }
+  catch(e){
+    const msg=String(e&&e.message||e);
+    if(/jwt|token|401|expired/i.test(msg)||!window.STORE.state.auth){
+      toast(L('Your session expired. Sign out and sign in again.','جلستك انتهت. اعمل خروج وادخل تاني.'));
+    } else { toast(L('Could not load accounts','مش قادر أجيب الحسابات')); }
+  }
 }
 
 /* ---------- click routing ---------- */
@@ -2656,6 +2728,13 @@ document.addEventListener('click',ev=>{
     case 'admin': loadAdmin(); break;
     case 'adminrefresh': loadAdmin(); break;
     case 'adminedit': openAdminEdit(d.uid); break;
+    case 'adminview': openCoach(d.uid); break;
+    case 'coachsave': {
+      const el=document.getElementById('coachnote');
+      ST.Sync.saveCoachNote(d.uid,el?el.value:'').then(()=>toast(L('Note saved','الملاحظة اتحفظت')))
+        .catch(()=>toast(L('Could not save the note','مش قادر أحفظ الملاحظة')));
+      break;
+    }
     case 'adminsave': saveAdmin(d.uid); break;
     case 'saveprices': {
       const out={};
@@ -2775,6 +2854,18 @@ async function doAuth(kind){
       : msg.slice(0,120));
   }
 }
+let coachData=null;
+async function openCoach(uid){
+  toast(L('Loading','بيحمّل'));
+  try{
+    const d=await ST.Sync.coachClient(uid); d.uid=uid; coachData=d;
+    if(!d.sub) coachData.sub=(adminRows||[]).find(x=>x.user_id===uid)||null;
+    route='coach'; window.scrollTo(0,0); render();
+  }catch(e){
+    const msg=String(e&&e.message||e);
+    toast(/jwt|token|401/i.test(msg)?L('Your session expired. Sign out and sign in again.','جلستك انتهت. اعمل خروج وادخل تاني.'):L('Could not load this client','مش قادر أجيب بيانات العميل'));
+  }
+}
 function openAdminEdit(uid){
   const r=(adminRows||[]).find(x=>x.user_id===uid)||{};
   openSheet(L('Activate account','تفعيل حساب'),`
@@ -2832,6 +2923,7 @@ function revokeInvite(code){
 /* ---------- boot ---------- */
 window.APP={render,go,toast,openSheet,closeSheet,startTimer};
 async function boot(){
+  try{ if(window.STORE.hasCloud&&window.STORE.state.auth) window.STORE.Sync.loadPlans(); }catch(e){}
   ST.load();
   const s=S();
   // signed in = straight to the data. their profile comes back from the server,
