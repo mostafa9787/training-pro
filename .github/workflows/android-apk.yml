@@ -1,5 +1,8 @@
 name: android-apk
 
+permissions:
+  contents: write
+
 on:
   workflow_dispatch:
     inputs:
@@ -58,6 +61,14 @@ jobs:
           path: out/training-pro-1.0.0-unsigned.apk
           retention-days: 7
 
+      - name: Publish the unsigned APK as a release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-unsigned
+          name: Training System Pro - unsigned build
+          body: Unsigned release APK, built from this repository.
+          files: out/training-pro-1.0.0-unsigned.apk
+
   verify:
     if: ${{ inputs.verify }}
     needs: build
@@ -88,3 +99,11 @@ jobs:
           name: emulator-screens
           path: shot-open.png
           retention-days: 7
+
+      - name: Publish the emulator screenshot as a release asset
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-verify
+          name: Training System Pro - emulator verification
+          body: Screenshot of the signed APK installed and opened on an Android 14 emulator.
+          files: shot-open.png
