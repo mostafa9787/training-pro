@@ -46,10 +46,11 @@ jobs:
       - name: Collect
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/release/app-release-unsigned.apk out/training-pro-1.0.0-unsigned.apk
+          find app/build/outputs/apk -name '*.apk' -print
+          cp app/build/outputs/apk/release/*.apk out/training-pro-1.0.0-unsigned.apk
           ls -la out
           sha256sum out/training-pro-1.0.0-unsigned.apk
-          cat .well-known/assetlinks.json
+          cat .well-known/assetlinks.json || true
 
       - uses: actions/upload-artifact@v4
         with:
