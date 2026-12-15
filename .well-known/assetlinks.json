@@ -1,0 +1,14 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "io.github.mostafa9787.trainingpro",
+      "sha256_cert_fingerprints": [
+        "FA:28:61:F2:05:4D:E0:96:9E:5A:B2:C1:D7:1D:70:9D:D0:A9:E8:CF:D9:4B:5B:C2:39:7E:EC:4D:82:FD:9A:7A"
+      ]
+    }
+  }
+]
