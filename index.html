@@ -327,7 +327,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261215-210106-5468ea28";</script>
+<script>window.BUILD="20261215-210404-b67d2dd3";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2924,7 +2924,7 @@ document.addEventListener('click',ev=>{
     }
     case 'signin': doAuth('in'); break;
     case 'signup': doAuth('up'); break;
-    case 'signout': ST.Sync.signOut(); route='today'; render(); toast(L('Signed out','خرجت')); break;
+    case 'signout': ST.Sync.signOut().then(()=>{ route='today'; render(); toast(L('Signed out','خرجت')); }); break;
     case 'sync': ST.Sync.pullAll().then(()=>{R();toast(L('Synced','اتزامن'));}); break;
     case 'export': doExport(); break;
     case 'import': { const i=document.createElement('input'); i.type='file'; i.accept='application/json,.json';
