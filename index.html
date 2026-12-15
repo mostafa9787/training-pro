@@ -323,11 +323,21 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 .btn.gate .gtxt b{font-size:15px}
 .btn.gate .gtxt small{font-size:11.5px;color:var(--ink3);font-weight:500}
 .btn.gate .gchev{font-size:20px;color:var(--ink3)}
+
+/* ---------- offer slides ---------- */
+.slides{display:flex;gap:12px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;
+  padding:2px 2px 10px;margin:0 -2px}
+.slides::-webkit-scrollbar{display:none}
+.slide{flex:0 0 88%;scroll-snap-align:center;background:var(--card,#14141a);border:1px solid var(--line,#26262f);
+  border-radius:18px;padding:16px}
+.slidehead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.slideprice{font-size:40px;font-weight:800;letter-spacing:-1px;margin-top:6px;line-height:1}
+.slideprice small{font-size:15px;font-weight:600;opacity:.7}
 </style>
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261215-210404-b67d2dd3";</script>
+<script>window.BUILD="20261215-212107-c2fb720b";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1461,7 +1471,7 @@ const Sync={
       body:JSON.stringify({email,password})});
     const d=await r.json();
     if(!r.ok) throw new Error(d.error_description||d.msg||d.error||'Sign-in failed');
-    this.setSession(d); await this.pullAll(); await this.pushAll(); return d;
+    this.setSession(d); return d;
   },
   async signUp(email,password,inviteCode){
     const code=(inviteCode||'').trim().toUpperCase();
@@ -1487,11 +1497,23 @@ const Sync={
     return d;
   },
   async signOut(){
+    // last chance for anything this phone has and the account does not
+    let flushed=false;
+    if(S.auth){
+      try{ await this.pushAll(); flushed=(S.sync&&S.sync.state==='ok'); }catch(e){ flushed=false; }
+    }
     try{ await fetch(CFG.url+'/auth/v1/logout',{method:'POST',headers:this.hdr()}); }catch(e){}
-    // signing out takes the account's data off this phone. Settings stay.
-    S.auth=null; S.sync={at:null,state:'off',msg:''};
-    S.profile=null; S.plan=null; S.sessions=[]; S.bw=[]; S.draft=null; S.sub=null;
+    S.auth=null; S.sync={at:S.sync&&S.sync.at,state:'off',msg:''};
+    if(flushed){
+      // the account holds everything, so the phone keeps nothing
+      S.profile=null; S.plan=null; S.sessions=[]; S.bw=[]; S.draft=null; S.sub=null;
+      S.keptLocal=false;
+    }else{
+      // could not confirm the account has it: keep the copy and say so
+      S.keptLocal=true;
+    }
     save();
+    return {cleared:flushed};
   },
   async rest(path,opts){
     await this.refresh();
@@ -1518,8 +1540,11 @@ const Sync={
         const owner=(S.profile&&S.profile.owner)||null;
         const foreign=!!owner&&owner!==me;
         if(foreign||!S.profile||(d.updatedAt||'')>=(S.profile.updatedAt||'')){
+          // the server row wins, but a plan that exists only on this phone is
+          // kept and pushed up rather than thrown away
+          const localPlan=(!foreign&&S.plan&&!(d.plan&&d.plan.days&&d.plan.days.length))?S.plan:null;
           S.profile=Object.assign({},d,{owner:me});
-          S.plan=d.plan||null;
+          S.plan=d.plan||localPlan||null;
         }else{
           S.profile.owner=me;
         }
@@ -1538,6 +1563,7 @@ const Sync={
         S.bw=Object.values(byId).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
       }
       if(sub&&sub[0]) S.sub=sub[0];
+      try{ await this.loadPrices(); }catch(e){}
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
       save();
     }catch(e){ S.sync={at:S.sync.at,state:'error',msg:String(e.message||e).slice(0,120)}; save(); }
@@ -1638,6 +1664,34 @@ const Sync={
     try{ await this.rest('rpc/clear_my_must_change',{method:'POST',body:'{}'}); }catch(e){}
     if(S.sub) S.sub.must_change=false;
     save(); return true;
+  },
+  /* food prices live on the account: the admin writes them, every client reads them */
+  async loadPrices(){
+    try{
+      const r=await this.rest('food_prices?select=food_id,price,updated_at');
+      if(Array.isArray(r)&&r.length){
+        const o=Object.assign({},S.prices||{});
+        let latest='';
+        r.forEach(x=>{ const v=Number(x.price); if(isFinite(v)&&v>0) o[x.food_id]=v;
+          if((x.updated_at||'')>latest) latest=x.updated_at||''; });
+        S.prices=o;
+        if(window.DATA) window.DATA.PRICES=o;
+        if(latest) S.pricesAt=latest.slice(0,7);
+        save();
+      }
+      return r;
+    }catch(e){ return null; }
+  },
+  async savePrices(obj){
+    const now=new Date().toISOString();
+    const rows=Object.keys(obj||{}).map(k=>({food_id:k,price:obj[k],updated_at:now}));
+    if(!rows.length) return false;
+    await this.rest('food_prices',{method:'POST',body:JSON.stringify(rows)});
+    return true;
+  },
+  async pricesEmpty(){
+    try{ const r=await this.rest('food_prices?select=food_id&limit=1'); return Array.isArray(r)&&r.length===0; }
+    catch(e){ return false; }
   },
   /* admin only: the server checks the caller's role before it sets anything */
   async adminSetTempPassword(email,temp){
@@ -2186,6 +2240,12 @@ function vMe(){
       <div class="kv"><span>${L('Plates you have','الأقراص المتاحة')}</span><b>${S.settings.plates.join(' · ')}</b></div>
     </div>
     <div class="card">
+      <div class="between"><b>${L('Plans and prices','الخطط والأسعار')}</b>
+        <span class="tiny faint">${L('3 slides','٣ سلايدات')}</span></div>
+      <p class="note" style="margin-top:8px">${L('The three plans, what each one includes and how to pay, in a form you can show to anyone.','التلات خطط، كل واحدة فيها إيه وطريقة الدفع، بشكل تعرضه على أي حد.')}</p>
+      <button class="btn sm ghost" style="margin-top:10px" data-act="offer">${L('Open the slides','افتح السلايدات')}</button>
+    </div>
+    <div class="card">
       <b>${L('Your data','بياناتك')}</b>
       <p class="note" style="margin-top:8px">${L('Your plan, sessions and weights are saved on your account, so they open on any phone you sign in to. The backup is a copy you can keep, not the only one.','خطتك وحصصك وأوزانك محفوظة على حسابك، فبتفتح على أي موبايل تسجل دخول منه. النسخة الاحتياطية نسخة تحتفظ بيها، مش النسخة الوحيدة.')}</p>
       <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
@@ -2332,12 +2392,47 @@ function plansBody(){
       ? `<div class="card"><div class="kv"><span>${L('Paid until','مدفوع لحد')}</span><b>${st.planEnds?fmtDate(st.planEnds.slice(0,10)):'—'}</b></div></div>`:''}
   </div>`;
 }
+
+/* ---------- Offer slides: one per plan, built from the plans table ---------- */
+function vOffer(){
+  const st=window.STORE.subState();
+  const plans=((window.STORE.state&&window.STORE.state.plans&&window.STORE.state.plans.length)?window.STORE.state.plans:((window.DATA&&window.DATA.PLANS)||[]));
+  const B=(window.DATA&&window.DATA.BENEFITS)||[];
+  const PAY=(window.DATA&&window.DATA.PAY)||{wa:'201157766126',instapay:'01070958508',vodafone:'01070958508'};
+  const wa=t=>'https://wa.me/'+PAY.wa+'?text='+encodeURIComponent(t);
+  const period=p=>p.days>=180?L('6 months','٦ شهور'):p.days>=90?L('3 months','٣ شهور'):L('1 month','شهر واحد');
+  const per=p=>Math.round(p.price/Math.max(1,Math.round(p.days/30)));
+  return `<div class="top"><div class="topin"><button class="iconbtn" data-act="tab" data-v="me">‹</button>
+    <div class="bname">${L('Plans and prices','الخطط والأسعار')}<small>${L('Three slides, show them to anyone','٣ سلايدات، اعرضهم على أي حد')}</small></div></div></div>
+  <div class="wrap" style="padding-top:10px">
+    <div class="slides">${plans.map((p,i)=>`<div class="slide">
+      <div class="slidehead"><span class="kick">${esc(p.name)}</span>
+        <span class="pill">${period(p)}</span></div>
+      <div class="slideprice">${p.price}<small> ${L('EGP','جنيه')}</small></div>
+      <p class="note" style="margin:2px 0 10px">${p.days} ${L('days','يوم')} · ${per(p)} ${L('EGP per month','جنيه في الشهر')}</p>
+      <ul class="benefits">${B.map(b=>`<li><span class="tick">✓</span>
+        <span><b>${b[0]}</b><span class="tiny faint" style="display:block;margin-top:2px">${b[1]}</span></span></li>`).join('')}</ul>
+      <p class="note" style="margin-top:10px">${L('Nutrition is part of the subscription. The trial opens training and records; nutrition opens with the plan.','التغذية جزء من الاشتراك. التجربة بتفتح التمرين والسجلات، والتغذية بتفتح مع الخطة.')}</p>
+      <div class="payline" style="margin-top:10px"><span class="lbl">InstaPay</span><span class="num">${PAY.instapay}</span>
+        <span style="flex:1"></span><button class="btn sm line" data-act="copynum" data-n="${PAY.instapay}">${L('Copy','انسخ')}</button></div>
+      <div class="payline"><span class="lbl">Vodafone Cash</span><span class="num">${PAY.vodafone}</span>
+        <span style="flex:1"></span><button class="btn sm line" data-act="copynum" data-n="${PAY.vodafone}">${L('Copy','انسخ')}</button></div>
+      <a class="btn" style="margin-top:12px" href="${wa('عايز أشترك في '+p.name+' ('+p.days+' يوم) — '+p.price+' جنيه')}" target="_blank" rel="noopener">
+        ${L('Message Mostafa on WhatsApp','كلّم مصطفى على واتساب')}</a>
+    </div>`).join('')}</div>
+    <p class="note" style="margin-top:10px">${L('Swipe sideways for the other two plans.','اسحب لليسار تشوف الخطتين التانيين.')}</p>
+    ${(st&&st.isAdmin)?`<p class="note">${L('You are seeing this as admin, the same slides a client sees.','انت شايفها كأدمن، نفس السلايدات اللي العميل بيشوفها.')}</p>`:''}
+  </div>`;
+}
 function vPlans(){
   return `<div class="top"><div class="topin"><button class="iconbtn" data-act="tab" data-v="me">‹</button>
     <div class="bname">${L('Subscription','الاشتراك')}<small>${L('Plans and payment','الخطط والدفع')}</small></div></div></div>
   <div class="hero"><span class="kick">${L('Train with me','اتمرن معايا')}</span>
     <h1>${L('Plans','الخطط')}</h1>
     <p>${L('Pick a plan, transfer, and send the screenshot. I activate it and your training and nutrition open.','اختار خطة، حوّل، وابعت الصورة. أنا بفعّلها وتمرينك وتغذيتك بيفتحوا.')}</p></div>
+  <div class="wrap"><button class="btn gate" data-act="offer" style="margin-bottom:10px">
+    <span class="gicon">🎞</span><span class="gtxt"><b>${L('The three plans as slides','الخطط التلاتة كسلايدات')}</b>
+    <small>${L('Price, what is included, and how to pay','السعر، اللي فيها، وطريقة الدفع')}</small></span><span class="gchev">›</span></button></div>
   ${plansBody()}`;
 }
 
@@ -2371,6 +2466,9 @@ function vAuthGate(){
     <h1>${L('Sign in to start','سجّل دخول عشان تبدأ')}</h1>
     <p>${L('An invite code from Mostafa opens your account and your free month. After that the app works on this phone, online or off.','كود دعوة من مصطفى بيفتح حسابك وشهرك المجاني. بعد كده التطبيق شغال على الموبايل، بالنت أو من غيره.')}</p></div>
   <div class="wrap">
+    ${S.profile?`<div class="card" style="margin-bottom:12px">
+      <b>${L('Your data is still on this phone','بياناتك لسه على الموبايل ده')}</b>
+      <p class="note" style="margin-top:6px">${L('It was not deleted. Sign in with the same account and it goes up to your account on the next sync.','ما اتمسحتش. سجّل دخول بنفس الحساب وهتطلع لحسابك في أول مزامنة.')}</p></div>`:''}
     <button class="btn gate" data-act="auth">
       <span class="gicon">🔑</span>
       <span class="gtxt"><b>${L('Sign in / enter invite code','تسجيل دخول / كود دعوة')}</b>
@@ -2514,7 +2612,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
+window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -2546,6 +2644,7 @@ function render(){
   let body='';
   if(st.mustChange&&route!=='chpass'){ route='chpass'; }
   if(route==='chpass'){ body=V.vChpass(); }
+  else if(route==='offer'){ body=V.vOffer(); }
   else if(route==='coach'){ body=V.vCoach(coachData); }
   else if(route==='payments'){ body=V.vPayments(adminRows,payList); }
   else if(route==='admin'){ body=V.vAdmin(adminRows); }
@@ -2815,6 +2914,13 @@ async function loadAdmin(){
   try{
     adminRows=await ST.Sync.adminList();
     try{ window.__invites=await ST.Sync.adminInvites(); }catch(e){ window.__invites=window.__invites||[]; }
+    // first run with the shared price table: his own numbers on this phone become the account's
+    try{
+      if(await ST.Sync.pricesEmpty()){
+        const seed=Object.assign({},S().prices||{});
+        if(Object.keys(seed).length) await ST.Sync.savePrices(seed);
+      } else { await ST.Sync.loadPrices(); }
+    }catch(e){}
     go('admin');
   }
   catch(e){
@@ -2924,7 +3030,9 @@ document.addEventListener('click',ev=>{
     }
     case 'signin': doAuth('in'); break;
     case 'signup': doAuth('up'); break;
-    case 'signout': ST.Sync.signOut().then(()=>{ route='today'; render(); toast(L('Signed out','خرجت')); }); break;
+    case 'signout': ST.Sync.signOut().then(r=>{ route='today'; render();
+      toast(r&&r.cleared?L('Signed out','خرجت')
+        :L('Signed out. Your data is still on this phone and syncs next time you sign in.','خرجت. بياناتك لسه على الموبايل وهتتزامن أول ما تدخل تاني.')); }); break;
     case 'sync': ST.Sync.pullAll().then(()=>{R();toast(L('Synced','اتزامن'));}); break;
     case 'export': doExport(); break;
     case 'import': { const i=document.createElement('input'); i.type='file'; i.accept='application/json,.json';
@@ -2933,6 +3041,7 @@ document.addEventListener('click',ev=>{
     case 'adminrefresh': loadAdmin(); break;
     case 'adminedit': openAdminEdit(d.uid); break;
     case 'adminview': openCoach(d.uid); break;
+    case 'offer': route='offer'; window.scrollTo(0,0); render(); break;
     case 'payments': openPayments(); break;
     case 'payrefresh': openPayments(); break;
     case 'recordpay': openRecordPay(d.uid); break;
@@ -2963,7 +3072,11 @@ document.addEventListener('click',ev=>{
       const now=new Date();
       s.prices=out;
       s.pricesAt=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0');
-      ST.save(); R(); toast(L('Prices saved','الأسعار اتحفظت')); break; }
+      ST.save(); R();
+      // the account carries them, so every client's nutrition day follows
+      ST.Sync.savePrices(out).then(()=>toast(L('Prices saved. Every client gets them on their next sync.','الأسعار اتحفظت. كل عميل هيشوفها في أول مزامنة.')))
+        .catch(()=>toast(L('Saved on this phone. The account did not take them yet.','اتحفظت على الموبايل. الحساب ما خدهاش لسه.')));
+      break; }
     case 'basket': openBasket(); break;
     case 'release': if(s.plan){ s.plan.reviewed=true; s.plan.releasedAt=new Date().toISOString();
         ST.save(); R(); toast(L('Plan released','الخطة اعتُمدت')); } break;
@@ -3057,25 +3170,29 @@ async function doAuth(kind){
   if(kind==='up'&&ST.signupMode()==='invite'&&!code.trim()){
     toast(L('An invite code is needed','محتاج كود دعوة')); return;
   }
-  // nothing from a previous account on this phone follows the next person who
-  // signs in here. The account on the server is the only source of a profile.
-  const snap={profile:S().profile,plan:S().plan,sessions:(S().sessions||[]).slice(),
-    bw:(S().bw||[]).slice(),draft:S().draft,sub:S().sub};
-  const wipe=()=>{ const s=S(); s.profile=null; s.plan=null; s.sessions=[]; s.bw=[]; s.draft=null; s.sub=null; };
-  const restore=()=>{ const s=S(); s.profile=snap.profile; s.plan=snap.plan; s.sessions=snap.sessions;
-    s.bw=snap.bw; s.draft=snap.draft; s.sub=snap.sub; ST.save(); };
-  wipe(); ST.save();
   try{
     if(kind==='up') await ST.Sync.signUp(email,pass,code);
     else await ST.Sync.signIn(email,pass);
     if(!S().auth){ toast(L('Check your email to confirm the account','افتح إيميلك لتأكيد الحساب')); return; }
+    const me=S().auth.user.id;
+    // what this phone already holds, and whose it was
+    const s1=S();
+    const local=s1.profile?{profile:s1.profile,plan:s1.plan,sessions:(s1.sessions||[]).slice(),
+      bw:(s1.bw||[]).slice(),draft:s1.draft}:null;
+    const owner=local?(local.profile.owner||null):null;
+    if(local&&owner&&owner!==me){
+      // another account's copy: keep it on the phone, never merge it into this one
+      try{ localStorage.setItem('gym.pro.kept.'+owner+'.'+Date.now(),JSON.stringify(local)); }catch(e){}
+      const s2=S(); s2.profile=null; s2.plan=null; s2.sessions=[]; s2.bw=[]; s2.draft=null; s2.sub=null;
+      ST.save();
+      toast(L('Data from the previous account on this phone was kept aside, not added here','بيانات الحساب اللي قبله على الموبايل ده اتخزنت لوحدها، ما اتضافتش هنا'));
+    }
+    // the account is read first, then anything this phone has that it lacks goes up
+    await ST.Sync.pullAll();
     await ST.Sync.loadSub();
     await ST.Sync.pushAll();
-    // the server profile is the source of truth, never re-ask for it
-    if(S().profile){
-      if(!S().plan){ S().plan=E.buildPlan(S().profile); ST.save(); }
-      route='today';
-    }
+    if(S().profile && !S().plan){ S().plan=E.buildPlan(S().profile); ST.save(); ST.Sync.pushAll(); }
+    if(S().profile) route='today';
     closeSheet(); R(); toast(L('Signed in','تم الدخول'));
   }catch(e){
     restore();
