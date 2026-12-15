@@ -1500,11 +1500,12 @@ const Sync={
     if(!S.auth) return;
     try{
       S.sync.state='syncing';
+      const me=S.auth.user.id;
       const [prof,sess,bw,sub]=await Promise.all([
-        this.rest('profiles?select=*'),
-        this.rest('sessions?select=*&order=date.desc&limit=500'),
-        this.rest('body_weights?select=*&order=date.desc&limit=500'),
-        this.rest('subscriptions?select=*')
+        this.rest('profiles?select=*&user_id=eq.'+me),
+        this.rest('sessions?select=*&user_id=eq.'+me+'&order=date.desc&limit=500'),
+        this.rest('body_weights?select=*&user_id=eq.'+me+'&order=date.desc&limit=500'),
+        this.rest('subscriptions?select=*&user_id=eq.'+me)
       ]);
       if(prof&&prof[0]&&prof[0].data){
         S.profile=Object.assign({},S.profile||{},prof[0].data);
@@ -1542,7 +1543,7 @@ const Sync={
   },
   async loadSub(){
     if(!S.auth) return null;
-    try{ const r=await this.rest('subscriptions?select=*'); S.sub=(r&&r[0])||null; save(); return S.sub; }
+    try{ const r=await this.rest('subscriptions?select=*&user_id=eq.'+S.auth.user.id); S.sub=(r&&r[0])||null; save(); return S.sub; }
     catch(e){ return null; }
   },
   async coachClient(uid){
