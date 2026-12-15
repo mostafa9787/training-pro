@@ -327,6 +327,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
+<script>window.BUILD="20261215-205144-77ff4f30";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1724,7 +1725,8 @@ function tabs(cur){
 function waFooter(){
   return `<div class="wa"><a href="https://wa.me/201157766126" target="_blank" rel="noopener">
     WhatsApp +20 115 776 6126</a>
-    <p class="note" style="margin-top:10px">${L('Built for Mostafa Mahmoud','معمول لـ مصطفى محمود')}</p></div>`;
+    <p class="note" style="margin-top:10px">${L('Built for Mostafa Mahmoud','معمول لـ مصطفى محمود')}</p>
+    <p class="tiny faint" style="margin-top:4px;opacity:.55">build ${esc(window.BUILD||'dev')}</p></div>`;
 }
 
 /* ---------- Today ---------- */
@@ -3256,6 +3258,45 @@ async function boot(){
   if(s.auth && !s.profile) obStart();
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
+
+/* ---------- keep the device on the current build ----------
+   A phone that keeps running an old cached page is a phone running old bugs.
+   The page registers the service worker, asks for a fresh index.html with no
+   cache at all, and reloads itself once when the stamp differs. */
+function registerSw(){
+  if(typeof navigator==='undefined'||!('serviceWorker' in navigator)) return;
+  if(location.protocol!=='https:'&&location.hostname!=='localhost') return;
+  try{
+    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'}).then(reg=>{
+      if(reg&&reg.update) reg.update().catch(()=>{});
+    }).catch(()=>{});
+    navigator.serviceWorker.addEventListener('controllerchange',()=>{
+      if(sessionStorage.getItem('swReload')) return;
+      sessionStorage.setItem('swReload','1');
+      location.reload();
+    });
+  }catch(e){}
+}
+let buildCheckAt=0;
+function checkBuild(){
+  if(typeof location==='undefined') return;
+  if(location.protocol!=='http:'&&location.protocol!=='https:') return;
+  const now=Date.now();
+  if(now-buildCheckAt<60000) return;
+  buildCheckAt=now;
+  fetch('./index.html?ts='+now,{cache:'no-store'}).then(r=>r.text()).then(t=>{
+    const m=t.match(/window\.BUILD="([^"]+)"/);
+    if(!m||!m[1]) return;
+    if(window.BUILD&&m[1]===window.BUILD){ sessionStorage.removeItem('buildReload'); return; }
+    if(sessionStorage.getItem('buildReload')) return;
+    sessionStorage.setItem('buildReload','1');
+    location.replace('./?b='+encodeURIComponent(m[1]));
+  }).catch(()=>{});
+}
+try{ registerSw(); }catch(e){}
+try{ setTimeout(checkBuild,2500); setInterval(checkBuild,10*60*1000); }catch(e){}
+try{ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') checkBuild(); }); }catch(e){}
+try{ if(typeof window.addEventListener==='function') window.addEventListener('pageshow',()=>{ checkBuild(); }); }catch(e){}
 })();
 
 </script>
