@@ -7,13 +7,23 @@ on:
   workflow_dispatch:
     inputs:
       url:
-        description: 'Public URL of the built index.html to publish to the repo root'
+        description: 'Public URL of the file to publish'
         type: string
         required: true
+      path:
+        description: 'Path in the repo to write it to'
+        type: string
+        required: true
+        default: 'index.html'
       sha256:
         description: 'Optional expected sha256 of the downloaded file'
         type: string
         required: false
+      message:
+        description: 'Commit message'
+        type: string
+        required: false
+        default: 'Publish the built app'
 
 jobs:
   publish:
@@ -21,18 +31,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Fetch the built app and commit it
+      - name: Fetch the file and commit it
         run: |
           set -e
-          curl -sSL -o /tmp/index.html "${{ inputs.url }}"
-          ls -l /tmp/index.html
-          sha256sum /tmp/index.html
+          curl -sSL -o /tmp/incoming "${{ inputs.url }}"
+          ls -l /tmp/incoming
+          sha256sum /tmp/incoming
           if [ -n "${{ inputs.sha256 }}" ]; then
-            echo "${{ inputs.sha256 }}  /tmp/index.html" | sha256sum -c -
+            echo "${{ inputs.sha256 }}  /tmp/incoming" | sha256sum -c -
           fi
-          head -c 200 /tmp/index.html
-          cp /tmp/index.html index.html
+          mkdir -p "$(dirname "${{ inputs.path }}")"
+          cp /tmp/incoming "${{ inputs.path }}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions@users.noreply.github.com"
-          git add index.html
-          if git diff --cached --quiet; then echo "app already up to date"; else git commit -m "Publish the built app"; git push; fi
+          git add "${{ inputs.path }}"
+          if git diff --cached --quiet; then echo "already up to date"; else git commit -m "${{ inputs.message }}"; git push; fi
