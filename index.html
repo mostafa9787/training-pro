@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261215-214746-5bcb5d51";</script>
+<script>window.BUILD="20261215-235833-94752b24";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1644,6 +1644,32 @@ const Sync={
     }catch(e){}
     return S.plans||null;
   },
+  /* admin: subscription dates and status, payment history, complimentary access */
+  async adminPaymentsFor(uid){
+    return this.rest('payments?select=*&user_id=eq.'+uid+'&order=created_at.desc');
+  },
+  async adminPayEdit(id,patch){
+    await this.rest('payments?id=eq.'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify(patch)});
+  },
+  async adminPayDelete(id){
+    await this.rest('payments?id=eq.'+encodeURIComponent(id),{method:'DELETE'});
+  },
+  /* a free month is not money: it moves the date and is logged as a grant */
+  async adminGrant(uid,months,reason){
+    const m=Math.max(1,Math.round(months||1));
+    const sub=(await this.rest('subscriptions?select=*&user_id=eq.'+uid))[0]||{};
+    const now=new Date();
+    let base=now.getTime();
+    ['plan_ends_at','trial_ends_at'].forEach(k=>{ const v=sub[k]; if(!v) return;
+      const t=new Date(v).getTime(); if(isFinite(t)&&t>base) base=t; });
+    const end=new Date(base); end.setMonth(end.getMonth()+m);
+    await this.rest('payments',{method:'POST',body:JSON.stringify({
+      user_id:uid,plan_name:(reason||'Free access'),months:m,amount:0,method:'Grant',kind:'grant',
+      note:reason||null,created_at:new Date().toISOString()})});
+    await this.rest('subscriptions?user_id=eq.'+uid,{method:'PATCH',body:JSON.stringify({
+      plan_ends_at:end.toISOString(),status:'active'})});
+    return {end:end.toISOString(),months:m};
+  },
   async adminUpdate(userId,patch){
     await this.rest('subscriptions?user_id=eq.'+encodeURIComponent(userId),
       {method:'PATCH',body:JSON.stringify(patch)});
@@ -2588,7 +2614,7 @@ function vAdmin(rows){
         <td><span class="badge ${r.status==='active'?'pr':''}">${r.status||'trial'}</span></td>
         <td class="r">${((r.plan_ends_at||r.trial_ends_at)||'').slice(0,10)||'—'}
           <div><button class="btn sm" data-act="adminview" data-uid="${r.user_id}">${L('Open','افتح')}</button>
-          <button class="btn sm line" data-act="adminedit" data-uid="${r.user_id}">${L('Edit','تعديل')}</button></div></td></tr>`).join('')}
+          <button class="btn sm line" data-act="adminedit" data-uid="${r.user_id}">${L('Subscription','الاشتراك')}</button></div></td></tr>`).join('')}
       </tbody></table>`:`<p class="muted" style="padding:14px">${L('No accounts yet.','مفيش حسابات لسه.')}</p>`}</div>
     <div class="sec"><h2>${L('Invite codes','أكواد الدعوة')}</h2>
       <span class="link" data-act="invitegen">${L('Generate','كوّد جديد')}</span></div>
@@ -3075,6 +3101,14 @@ document.addEventListener('click',ev=>{
       break;
     }
     case 'adminsave': saveAdmin(d.uid); break;
+    case 'subsave': saveSub(d.uid); break;
+    case 'subgrant': openGrant(d.uid); break;
+    case 'subgrantdo': doGrant(d.uid,parseInt(d.m,10)||1); break;
+    case 'subhistory': openHistory(d.uid); break;
+    case 'payedit': openPayEdit(d.id,d.uid); break;
+    case 'payeditsave': savePayEdit(d.id,d.uid); break;
+    case 'paydel': openPayDel(d.id,d.uid); break;
+    case 'paydeldo': doPayDel(d.id,d.uid); break;
     case 'saveprices': {
       const out={};
       document.querySelectorAll('input[data-price]').forEach(inp=>{
@@ -3246,23 +3280,111 @@ async function openCoach(uid){
 }
 function openAdminEdit(uid){
   const r=(adminRows||[]).find(x=>x.user_id===uid)||{};
-  openSheet(L('Activate account','تفعيل حساب'),`
-    <div class="kv"><span>${L('User','المستخدم')}</span><b>${esc(r.email||'')}</b></div>
-    <label class="field"><span>${L('Trial ends (date)','نهاية التجربة (تاريخ)')}</span>
-      <input class="input" id="adtrial" type="date" value="${(r.trial_ends_at||'').slice(0,10)}"></label>
-    <label class="field"><span>${L('Paid until (date)','مدفوع لحد (تاريخ)')}</span>
-      <input class="input" id="adplan" type="date" value="${(r.plan_ends_at||'').slice(0,10)}"></label>
+  const paid=(r.plan_ends_at||'').slice(0,10), trial=(r.trial_ends_at||'').slice(0,10);
+  openSheet(L('Subscription','الاشتراك'),`
+    <div class="kv"><span>${L('Client','العميل')}</span><b>${esc(r.email||'')}</b></div>
+    <label class="field"><span>${L('Paid until','مدفوع لحد')}</span>
+      <input class="input" id="subpaid" type="date" value="${paid}"></label>
+    <label class="field"><span>${L('Trial ends','نهاية التجربة')}</span>
+      <input class="input" id="subtrial" type="date" value="${trial}"></label>
     <label class="field"><span>${L('Status','الحالة')}</span>
-      <span class="seg"><button class="on" data-act="adminsave" data-uid="${uid}">${L('Save','حفظ')}</button></span></label>
-    <div class="row" style="gap:8px;margin-top:6px">
-      <button class="btn sm ghost" data-act="addextend" data-uid="${uid}" data-m="1">+1 ${L('month','شهر')}</button>
-      <button class="btn sm ghost" data-act="addextend" data-uid="${uid}" data-m="3">+3 ${L('months','شهور')}</button>
-      <button class="btn sm danger" data-act="adblock" data-uid="${uid}">${L('Block','إيقاف')}</button>
+      <select class="input" id="substatus">${['trial','active','expired'].map(x=>`<option value="${x}"${((r.status||'trial')===x)?' selected':''}>${x}</option>`).join('')}</select></label>
+    <button class="btn" style="margin-top:10px" data-act="subsave" data-uid="${uid}">${L('Save dates and status','احفظ التواريخ والحالة')}</button>
+    <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button class="btn sm line" data-act="subgrant" data-uid="${uid}">${L('Grant free access','منح وصول مجاني')}</button>
+      <button class="btn sm ghost" data-act="subhistory" data-uid="${uid}">${L('Payment history','سجل الدفعات')}</button>
     </div>
-    <div class="row" style="gap:8px;margin-top:10px">
-      <button class="btn sm line" data-act="temppw" data-uid="${uid}">${L('Temporary password','باسورد مؤقت')}</button>
-    </div>
-    <p class="note" style="margin-top:10px">${L('Changing these dates changes what the database lets the account read.','تغيير التواريخ دي بيغيّر اللي قاعدة البيانات بتسمح للحساب يقراه.')}</p>`);
+    <p class="note" style="margin-top:10px">${L('Editing or deleting a payment never moves the date above. The date is set here.','تعديل أو مسح دفعة مش بيحرّك التاريخ اللي فوق. التاريخ بيتحدد هنا.')}</p>`);
+}
+async function saveSub(uid){
+  const g=id=>(document.getElementById(id)||{}).value||'';
+  const r=(adminRows||[]).find(x=>x.user_id===uid)||{};
+  const oldPaid=(r.plan_ends_at||'').slice(0,10)||'—';
+  const paid=g('subpaid'), trial=g('subtrial'), status=g('substatus')||'trial';
+  const patch={status:status};
+  patch.plan_ends_at=paid?new Date(paid+'T23:59:59').toISOString():null;
+  if(trial) patch.trial_ends_at=new Date(trial+'T23:59:59').toISOString();
+  try{
+    await ST.Sync.adminUpdate(uid,patch);
+    closeSheet();
+    toast(L('Paid until: '+oldPaid+' → '+(paid||'none'),'مدفوع لحد: '+oldPaid+' → '+(paid||'مفيش')));
+    loadAdmin();
+  }catch(e){ toast(L('Not saved','مااتحفظش')+': '+String(e.message||e).slice(0,70)); }
+}
+function openGrant(uid){
+  const r=(adminRows||[]).find(x=>x.user_id===uid)||{};
+  openSheet(L('Grant free access','منح وصول مجاني'),`
+    <div class="kv"><span>${L('Client','العميل')}</span><b>${esc(r.email||'')}</b></div>
+    <p class="note" style="margin-top:8px">${L('This moves the paid-until date and is logged as a grant. No money is recorded.','ده بيحرّك تاريخ الدفع وبيتسجل كمنحة. مفيش فلوس بتتسجل.')}</p>
+    <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+      ${[1,2,3,6].map(m=>`<button class="btn sm line" data-act="subgrantdo" data-uid="${uid}" data-m="${m}">+${m} ${L('month','شهر')}${m>1?L('s',''):''}</button>`).join('')}
+    </div>`);
+}
+async function doGrant(uid,months){
+  try{
+    const r=await ST.Sync.adminGrant(uid,months,L('Free access','وصول مجاني'));
+    closeSheet();
+    toast(L('Granted. Paid until '+r.end.slice(0,10),'اتمنح. مدفوع لحد '+r.end.slice(0,10)));
+    loadAdmin();
+  }catch(e){ toast(L('Not granted','مااتمنحش')+': '+String(e.message||e).slice(0,70)); }
+}
+async function openHistory(uid){
+  const r=(adminRows||[]).find(x=>x.user_id===uid)||{};
+  openSheet(L('Payment history','سجل الدفعات'),`<p class="note">${L('Loading','بيحمّل')}…</p>`);
+  let rows=[];
+  try{ rows=await ST.Sync.adminPaymentsFor(uid); }catch(e){ toast(L('Could not load','مش قادر أجيب')); return; }
+  window.__hist=rows||[];
+  const body=(rows||[]).length?rows.map(x=>{
+    const isGrant=(x.kind==='grant')||Number(x.amount)===0;
+    return `<div class="card" style="margin-bottom:8px">
+      <div class="between"><b>${isGrant?L('Grant','منحة'):esc(x.plan_name||'')}</b>
+        <span class="num">${isGrant?'—':(x.amount+' '+L('EGP','ج'))}</span></div>
+      <div class="tiny faint" style="margin-top:4px">${x.months||1} ${L('month(s)','شهر')} · ${esc(x.method||'')} · ${(x.created_at||'').slice(0,10)}</div>
+      <div class="row" style="gap:8px;margin-top:8px">
+        <button class="btn sm ghost" data-act="payedit" data-id="${esc(x.id)}" data-uid="${uid}">${L('Edit','تعديل')}</button>
+        <button class="btn sm danger" data-act="paydel" data-id="${esc(x.id)}" data-uid="${uid}">${L('Delete','امسح')}</button>
+      </div></div>`;
+  }).join(''):`<p class="note">${L('Nothing recorded for this client.','مفيش حاجة مسجلة للعميل ده.')}</p>`;
+  openSheet(L('Payment history','سجل الدفعات'),`
+    <div class="kv"><span>${L('Client','العميل')}</span><b>${esc(r.email||'')}</b></div>
+    <div style="margin-top:10px">${body}</div>
+    <p class="note" style="margin-top:10px">${L('Changing these rows never changes the paid-until date.','تغيير الصفوف دي مش بيغيّر تاريخ الدفع.')}</p>`);
+}
+function openPayEdit(id,uid){
+  const x=(window.__hist||[]).find(y=>y.id===id)||{};
+  openSheet(L('Edit payment','تعديل الدفعة'),`
+    <label class="field"><span>${L('Plan name','اسم الخطة')}</span>
+      <input class="input" id="peditplan" value="${esc(x.plan_name||'')}"></label>
+    <label class="field"><span>${L('Months','الشهور')}</span>
+      <input class="input" id="peditmonths" type="number" inputmode="numeric" value="${x.months||1}"></label>
+    <label class="field"><span>${L('Amount (EGP)','المبلغ (جنيه)')}</span>
+      <input class="input" id="peditamount" type="number" inputmode="decimal" value="${x.amount||0}"></label>
+    <label class="field"><span>${L('Method','طريقة الدفع')}</span>
+      <input class="input" id="peditmethod" value="${esc(x.method||'')}"></label>
+    <label class="field"><span>${L('Date','التاريخ')}</span>
+      <input class="input" id="peditdate" type="date" value="${(x.created_at||'').slice(0,10)}"></label>
+    <button class="btn" style="margin-top:10px" data-act="payeditsave" data-id="${esc(id)}" data-uid="${uid}">${L('Save this row','احفظ الصف')}</button>
+    <p class="note">${L('This does not change the paid-until date.','ده مش بيغيّر تاريخ الدفع.')}</p>`);
+}
+async function savePayEdit(id,uid){
+  const g=k=>(document.getElementById(k)||{}).value||'';
+  const patch={plan_name:g('peditplan'),months:Math.max(1,parseInt(g('peditmonths'),10)||1),
+    amount:parseFloat(g('peditamount'))||0,method:g('peditmethod')};
+  const d=g('peditdate'); if(d) patch.created_at=new Date(d+'T12:00:00').toISOString();
+  try{ await ST.Sync.adminPayEdit(id,patch); toast(L('Row saved','الصف اتحفظ')); openHistory(uid); }
+  catch(e){ toast(L('Not saved','مااتحفظش')+': '+String(e.message||e).slice(0,60)); }
+}
+function openPayDel(id,uid){
+  const x=(window.__hist||[]).find(y=>y.id===id)||{};
+  openSheet(L('Delete this row','امسح الصف ده'),`
+    <p class="note">${L('This removes the row from the history. It does not change the paid-until date.','ده بيشيل الصف من السجل. مش بيغيّر تاريخ الدفع.')}</p>
+    <div class="card" style="margin-top:10px"><b>${esc(x.plan_name||'')}</b>
+      <div class="tiny faint">${x.months||1} ${L('month(s)','شهر')} · ${x.amount||0} ${L('EGP','ج')} · ${(x.created_at||'').slice(0,10)}</div></div>
+    <button class="btn danger" style="margin-top:12px" data-act="paydeldo" data-id="${esc(id)}" data-uid="${uid}">${L('Delete it','امسحه')}</button>`);
+}
+async function doPayDel(id,uid){
+  try{ await ST.Sync.adminPayDelete(id); toast(L('Deleted','اتمسح')); openHistory(uid); }
+  catch(e){ toast(L('Not deleted','مااتمسحش')+': '+String(e.message||e).slice(0,60)); }
 }
 async function saveAdmin(uid){
   const trial=(document.getElementById('adtrial')||{}).value;
