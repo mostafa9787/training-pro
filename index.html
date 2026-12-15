@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261215-212624-0e61fffe";</script>
+<script>window.BUILD="20261215-214624-14be12da";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1605,11 +1605,23 @@ const Sync={
   async adminPayments(){
     return this.rest('payments?select=*&order=created_at.desc&limit=500');
   },
+  /* a paid month starts when the free month ends, or when the current paid
+     period ends, whichever is later, and never earlier than today */
+  payBase(sub,nowMs){
+    let base=nowMs||Date.now();
+    ['trial_ends_at','plan_ends_at'].forEach(k=>{
+      const v=sub&&sub[k];
+      if(!v) return;
+      const t=new Date(v).getTime();
+      if(isFinite(t)&&t>base) base=t;
+    });
+    return base;
+  },
   async recordPayment(uid,plan,method){
     const months=Math.max(1,Math.round((plan.days||30)/30));
     const now=new Date();
     const sub=(await this.rest('subscriptions?select=*&user_id=eq.'+uid))[0]||{};
-    const base=sub.plan_ends_at&&new Date(sub.plan_ends_at)>now?new Date(sub.plan_ends_at):now;
+    const base=new Date(this.payBase(sub,now.getTime()));
     const end=new Date(base); end.setMonth(end.getMonth()+months);
     await this.rest('payments',{method:'POST',body:JSON.stringify({
       user_id:uid,plan_name:plan.name,months:months,amount:plan.price,method:method})});
