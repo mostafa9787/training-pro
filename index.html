@@ -2275,6 +2275,27 @@ function vPlans(){
 }
 
 
+
+/* ---------- account gate: nothing works without a session ---------- */
+function vAuthGate(){
+  return `<div class="hero" style="padding-top:64px"><span class="kick">${L('Training System Pro','نظام التدريب برو')}</span>
+    <h1>${L('Sign in to start','سجّل دخول عشان تبدأ')}</h1>
+    <p>${L('An invite code from Mostafa opens your account and your free month. After that the app works on this phone, online or off.','كود دعوة من مصطفى بيفتح حسابك وشهرك المجاني. بعد كده التطبيق شغال على الموبايل، بالنت أو من غيره.')}</p></div>
+  <div class="wrap">
+    <button class="btn gate" data-act="auth">
+      <span class="gicon">🔑</span>
+      <span class="gtxt"><b>${L('Sign in / enter invite code','تسجيل دخول / كود دعوة')}</b>
+        <small>${L('Account, free month, then your plan and nutrition','حساب، شهر مجاني، وبعدها خطتك وتغذيتك')}</small></span>
+      <span class="gchev">›</span></button>
+    <div class="card" style="margin-top:14px">
+      <div class="kv"><span>${L('Free month','شهر مجاني')}</span><b>30 ${L('days','يوم')}</b></div>
+      <div class="kv"><span>${L('Training and records','التمرين والسجلات')}</span><b>${L('Open in the trial','مفتوح في التجربة')}</b></div>
+      <div class="kv"><span>${L('Nutrition','التغذية')}</span><b>${L('With the subscription','مع الاشتراك')}</b></div>
+    </div>
+    <p class="note" style="margin-top:12px">${L('No account, no data. Your training, weights and plan are saved on your account so they open on any phone.','من غير حساب مفيش بيانات. تمرينك وأوزانك وخطتك محفوظين على حسابك عشان تفتحهم من أي موبايل.')}</p>
+  </div>${waFooter()}`;
+}
+
 /* ---------- Coach view (admin reading one client) ---------- */
 function vCoach(d){
   d=d||{};
@@ -2357,7 +2378,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vAdmin,vCoach,thumb,figImg,
+window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vAuthGate,vAdmin,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -2381,6 +2402,11 @@ function applyTheme(){
 function render(){
   applyTheme();
   const s=S(), st=ST.subState();
+  if(!s.auth){
+    document.getElementById('app').innerHTML=V.vAuthGate()+`<div class="timer" id="timerbar"></div>`;
+    renderTimer();
+    return;
+  }
   let body='';
   if(route==='coach'){ body=V.vCoach(coachData); }
   else if(route==='admin'){ body=V.vAdmin(adminRows); }
@@ -2867,11 +2893,26 @@ async function doAuth(kind){
   if(kind==='up'&&ST.signupMode()==='invite'&&!code.trim()){
     toast(L('An invite code is needed','محتاج كود دعوة')); return;
   }
+  const localBefore={profile:S().profile,plan:S().plan,sessions:(S().sessions||[]).slice(),bw:(S().bw||[]).slice()};
   try{
     if(kind==='up') await ST.Sync.signUp(email,pass,code);
     else await ST.Sync.signIn(email,pass);
     if(!S().auth){ toast(L('Check your email to confirm the account','افتح إيميلك لتأكيد الحساب')); return; }
     await ST.Sync.loadSub();
+    // keep whatever this phone already had: attach it instead of dropping it
+    const s0=S();
+    if(!s0.profile && localBefore.profile){
+      s0.profile=localBefore.profile; s0.plan=localBefore.plan;
+      s0.sessions=localBefore.sessions||[]; s0.bw=localBefore.bw||[];
+      ST.save();
+      toast(L('Your data on this phone was attached to your account','بياناتك اللي على الموبايل اتربطت بحسابك'));
+    } else if(s0.profile && (localBefore.sessions||[]).length){
+      const byId={}; (s0.sessions||[]).forEach(x=>byId[x.id]=x); localBefore.sessions.forEach(x=>{ if(!byId[x.id]) byId[x.id]=x; });
+      s0.sessions=Object.values(byId).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+      if(localBefore.profile && !s0.plan) s0.plan=localBefore.plan;
+      ST.save();
+      toast(L('Your sessions from this phone were added to your account','حصصك اللي على الموبايل اتضافت لحسابك'));
+    }
     await ST.Sync.pushAll();
     // the server profile is the source of truth, never re-ask for it
     if(S().profile){
@@ -2967,10 +3008,11 @@ async function boot(){
     }
     ST.Sync.loadSub().then(()=>R());
   }); }
-  if(!s.profile && !s.auth) route='onboard';
-  else route='today';
+  if(!s.auth){ route='auth'; }
+  else if(!s.profile){ route='onboard'; }
+  else { route='today'; }
   render();
-  if(!s.profile && !s.auth) obStart();
+  if(s.auth && !s.profile) obStart();
 }
 if(document.readyState==='loading') document.addEventListener('DOMContentLoaded',boot); else boot();
 })();
