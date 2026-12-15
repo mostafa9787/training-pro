@@ -327,7 +327,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261215-205721-77ff4f30";</script>
+<script>window.BUILD="20261215-210106-5468ea28";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1488,7 +1488,10 @@ const Sync={
   },
   async signOut(){
     try{ await fetch(CFG.url+'/auth/v1/logout',{method:'POST',headers:this.hdr()}); }catch(e){}
-    S.auth=null; S.sync={at:null,state:'off',msg:''}; save();
+    // signing out takes the account's data off this phone. Settings stay.
+    S.auth=null; S.sync={at:null,state:'off',msg:''};
+    S.profile=null; S.plan=null; S.sessions=[]; S.bw=[]; S.draft=null; S.sub=null;
+    save();
   },
   async rest(path,opts){
     await this.refresh();
@@ -2142,10 +2145,10 @@ function vMe(){
     <div class="card">
       <div class="between"><b>${L('Account','الحساب')}</b>
         <span class="signed"><span class="dot ${S.auth?'on':''}"></span>
-        ${S.auth?(esc((S.auth.user||{}).email||'')):L('This phone only','الموبايل ده بس')}</span></div>
+        ${S.auth?(esc((S.auth.user||{}).email||'')):L('Not signed in','مش مسجل')}</span></div>
       <p class="note" style="margin-top:8px">${S.auth
-        ? L('Signed in. Your plan, sessions and nutrition are stored on the server and synced to this phone.','انت مسجل. خطتك وحصصك وتغذيتك محفوظة على السيرفر ومتزامنة على الموبايل ده.')
-        : (cloud?L('Not signed in. Everything is stored on this phone only. Sign in to keep it on the server and open it on another phone.','مش مسجل. كل حاجة على الموبايل ده بس. سجّل دخول تحفظها على السيرفر وتفتحها من موبايل تاني.'):L('Cloud accounts are not switched on yet, so everything is stored on this phone only.','الحسابات السحابية لسه مش متفعّلة، فكل حاجة على الموبايل ده بس.'))}</p>
+        ? L('Signed in. Your plan, sessions, weights and nutrition are saved on your account, so they open on any phone you sign in to.','انت مسجل. خطتك وحصصك وأوزانك وتغذيتك محفوظة على حسابك، فبتفتح على أي موبايل تسجل دخول منه.')
+        : L('Not signed in. Sign in with your invite code to open your account.','مش مسجل. سجّل دخول بكود الدعوة عشان تفتح حسابك.')}</p>
       ${S.auth?`<div class="row" style="gap:8px;margin-top:10px">
           <button class="btn sm ghost" data-act="sync">${L('Sync now','زامن الآن')}</button>
           <button class="btn sm line" data-act="signout">${L('Sign out','خروج')}</button>
@@ -2184,7 +2187,7 @@ function vMe(){
     </div>
     <div class="card">
       <b>${L('Your data','بياناتك')}</b>
-      <p class="note" style="margin-top:8px">${L('Stored on this phone only until you sign in. Export a backup before changing phones or clearing browser data.','محفوظة على الموبايل ده لحد ما تسجل دخول. اعمل نسخة احتياطية قبل تغيير الموبايل أو مسح بيانات المتصفح.')}</p>
+      <p class="note" style="margin-top:8px">${L('Your plan, sessions and weights are saved on your account, so they open on any phone you sign in to. The backup is a copy you can keep, not the only one.','خطتك وحصصك وأوزانك محفوظة على حسابك، فبتفتح على أي موبايل تسجل دخول منه. النسخة الاحتياطية نسخة تحتفظ بيها، مش النسخة الوحيدة.')}</p>
       <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
         <button class="btn sm ghost" data-act="export">${L('Export backup','تصدير نسخة')}</button>
         <button class="btn sm ghost" data-act="import">${L('Import backup','استيراد نسخة')}</button>
@@ -3054,26 +3057,19 @@ async function doAuth(kind){
   if(kind==='up'&&ST.signupMode()==='invite'&&!code.trim()){
     toast(L('An invite code is needed','محتاج كود دعوة')); return;
   }
-  const localBefore={profile:S().profile,plan:S().plan,sessions:(S().sessions||[]).slice(),bw:(S().bw||[]).slice()};
+  // nothing from a previous account on this phone follows the next person who
+  // signs in here. The account on the server is the only source of a profile.
+  const snap={profile:S().profile,plan:S().plan,sessions:(S().sessions||[]).slice(),
+    bw:(S().bw||[]).slice(),draft:S().draft,sub:S().sub};
+  const wipe=()=>{ const s=S(); s.profile=null; s.plan=null; s.sessions=[]; s.bw=[]; s.draft=null; s.sub=null; };
+  const restore=()=>{ const s=S(); s.profile=snap.profile; s.plan=snap.plan; s.sessions=snap.sessions;
+    s.bw=snap.bw; s.draft=snap.draft; s.sub=snap.sub; ST.save(); };
+  wipe(); ST.save();
   try{
     if(kind==='up') await ST.Sync.signUp(email,pass,code);
     else await ST.Sync.signIn(email,pass);
     if(!S().auth){ toast(L('Check your email to confirm the account','افتح إيميلك لتأكيد الحساب')); return; }
     await ST.Sync.loadSub();
-    // keep whatever this phone already had: attach it instead of dropping it
-    const s0=S();
-    if(!s0.profile && localBefore.profile){
-      s0.profile=localBefore.profile; s0.plan=localBefore.plan;
-      s0.sessions=localBefore.sessions||[]; s0.bw=localBefore.bw||[];
-      ST.save();
-      toast(L('Your data on this phone was attached to your account','بياناتك اللي على الموبايل اتربطت بحسابك'));
-    } else if(s0.profile && (localBefore.sessions||[]).length){
-      const byId={}; (s0.sessions||[]).forEach(x=>byId[x.id]=x); localBefore.sessions.forEach(x=>{ if(!byId[x.id]) byId[x.id]=x; });
-      s0.sessions=Object.values(byId).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
-      if(localBefore.profile && !s0.plan) s0.plan=localBefore.plan;
-      ST.save();
-      toast(L('Your sessions from this phone were added to your account','حصصك اللي على الموبايل اتضافت لحسابك'));
-    }
     await ST.Sync.pushAll();
     // the server profile is the source of truth, never re-ask for it
     if(S().profile){
@@ -3082,6 +3078,7 @@ async function doAuth(kind){
     }
     closeSheet(); R(); toast(L('Signed in','تم الدخول'));
   }catch(e){
+    restore();
     const msg=String(e.message||e);
     toast(/invite/i.test(msg)
       ? L('That invite code is not valid or already used','الكود مش صحيح أو مستخدم')
