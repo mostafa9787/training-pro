@@ -36,15 +36,39 @@ jobs:
           ls -la
           head -3 app/src/main/AndroidManifest.xml
 
-      - name: App icon from the app itself
+      - name: Icon set, launcher icons and assetlinks
         run: |
-          mkdir -p app/src/main/res/mipmap-xxxhdpi
-          python3 -c "import re,base64;h=open('index.html').read();m=re.search(r'apple-touch-icon\" href=\"data:image/png;base64,([^\"]+)',h);open('app/src/main/res/mipmap-xxxhdpi/ic_launcher.png','wb').write(base64.b64decode(m.group(1)))"
-          file app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          set -e
+          curl -sSL -o /tmp/icons.zip "https://wvvafmchgmexohkmyxlq.supabase.co/storage/v1/object/public/figures/icons/1-icons.zip"
+          file /tmp/icons.zip
+          rm -rf icons && mkdir -p icons
+          unzip -o -q /tmp/icons.zip -d icons
+          ls -la icons
+          for pair in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
+            d="${pair%%:*}"; s="${pair##*:}"
+            mkdir -p "app/src/main/res/mipmap-$d"
+            convert icons/icon-512.png -resize "${s}x${s}" "app/src/main/res/mipmap-$d/ic_launcher.png"
+          done
           ls -la app/src/main/res/mipmap-xxxhdpi/
-
-      - name: Publish assetlinks.json for the app id
-        run: |
+          python3 - <<'PY'
+          import json, re
+          m = json.load(open('manifest.webmanifest'))
+          m['icons'] = [
+            {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+          ]
+          json.dump(m, open('manifest.webmanifest', 'w'), indent=1)
+          h = open('index.html').read()
+          h = re.sub(r"<link rel='icon' type='image/png' href='data:image/png;base64,[^']*'>",
+                     "<link rel='icon' type='image/png' href='icons/favicon-32.png'>", h)
+          h = re.sub(r"<link rel='apple-touch-icon' href='data:image/png;base64,[^']*'>",
+                     "<link rel='apple-touch-icon' href='icons/apple-touch-icon-180.png'>", h)
+          open('index.html', 'w').write(h)
+          print('icon refs:', re.findall(r"<link rel='(?:apple-touch-)?icon'[^>]*>", h))
+          PY
+          sed -i 's/versionName "1.0.0"/versionName "1.0.1"/; s/versionCode 1$/versionCode 2/' app/build.gradle
+          grep -E 'versionCode|versionName' app/build.gradle
           rm -rf .well-known
           mkdir -p .well-known
           python3 -c "import json;json.dump([{'relation':['delegate_permission/common.handle_all_urls'],'target':{'namespace':'android_app','package_name':'io.github.mostafa9787.trainingpro','sha256_cert_fingerprints':['FA:28:61:F2:05:4D:E0:96:9E:5A:B2:C1:D7:1D:70:9D:D0:A9:E8:CF:D9:4B:5B:C2:39:7E:EC:4D:82:FD:9A:7A']}}],open('.well-known/assetlinks.json','w'),indent=2)"
@@ -52,8 +76,8 @@ jobs:
           cat .well-known/assetlinks.json
           git config user.name "github-actions[bot]"
           git config user.email "github-actions@users.noreply.github.com"
-          git add -A .well-known .nojekyll
-          if git diff --cached --quiet; then echo "assetlinks already up to date"; else git commit -m "Publish assetlinks.json for the Android app"; git push; fi
+          git add icons .well-known .nojekyll manifest.webmanifest index.html
+          if git diff --cached --quiet; then echo "icon set already published"; else git commit -m "Publish the app icon set and assetlinks"; git push; fi
 
       - name: Build unsigned release APK
         run: gradle --no-daemon :app:assembleRelease
@@ -62,15 +86,14 @@ jobs:
         run: |
           mkdir -p out
           find app/build/outputs/apk -name '*.apk' -print
-          cp app/build/outputs/apk/release/*.apk out/training-pro-1.0.0-unsigned.apk
+          cp app/build/outputs/apk/release/*.apk out/training-pro-1.0.1-unsigned.apk
           ls -la out
-          sha256sum out/training-pro-1.0.0-unsigned.apk
-          cat .well-known/assetlinks.json || true
+          sha256sum out/training-pro-1.0.1-unsigned.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: training-pro-unsigned-apk
-          path: out/training-pro-1.0.0-unsigned.apk
+          path: out/training-pro-1.0.1-unsigned.apk
           retention-days: 7
 
       - name: Publish the unsigned APK as a release asset
@@ -79,7 +102,7 @@ jobs:
           tag_name: apk-unsigned
           name: Training System Pro - unsigned build
           body: Unsigned release APK, built from this repository.
-          files: out/training-pro-1.0.0-unsigned.apk
+          files: out/training-pro-1.0.1-unsigned.apk
 
   verify:
     if: ${{ inputs.verify }}
