@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261216-005329-fce33e04";</script>
+<script>window.BUILD="20261216-010623-cf3743d4";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -535,7 +535,20 @@ const FOODS=[
  {id:'greenbeans',en:'Green beans',ar:'فاصوليا خضراء',role:'veg',k:31,p:1.8,c:7,f:0.2,price:25,prep:'easy'},
  {id:'zucchini',en:'Zucchini',ar:'كوسة',role:'veg',k:17,p:1.2,c:3.1,f:0.3,price:15,prep:'easy'},
  {id:'salad',en:'Lettuce and rocket',ar:'خس وجرجير',role:'veg',k:15,p:1.2,c:2.5,f:0.2,price:15,prep:'easy'},
- {id:'eggplant',en:'Eggplant',ar:'باذنجان',role:'veg',k:25,p:1,c:6,f:0.2,price:15,prep:'easy'}
+ {id:'eggplant',en:'Eggplant',ar:'باذنجان',role:'veg',k:25,p:1,c:6,f:0.2,price:15,prep:'easy'},
+ /* Egyptian dishes a client actually eats. Composite dishes are estimates, so they carry approx:true
+    and the portion a person really orders. */
+ {id:'koshary',en:'Koshary (cooked)',ar:'كشري',role:'carb',k:140,p:5.5,c:25,f:3,price:60,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'plate',g:400}},
+ {id:'molokhia',en:'Molokhia (cooked)',ar:'ملوخية',role:'protein',k:60,p:3,c:5,f:3.5,price:50,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'bowl',g:250}},
+ {id:'taameya',en:'Taameya (fried)',ar:'طعمية',role:'protein',k:300,p:13,c:22,f:18,price:90,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:30}},
+ {id:'mahshi',en:'Mahshi (stuffed veg)',ar:'محشي',role:'carb',k:160,p:4,c:22,f:6,price:120,prep:'medium',approx:true,slots:['lunch','dinner'],portion:{label:'plate',g:350}},
+ {id:'hawawshi',en:'Hawawshi',ar:'حواوشي',role:'protein',k:290,p:14,c:26,f:15,price:150,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:200}},
+ {id:'besara',en:'Besara',ar:'بصارة',role:'protein',k:110,p:6,c:15,f:2.5,price:45,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'bowl',g:300}},
+ {id:'rozbelaban',en:'Rice pudding',ar:'رز بلبن',role:'carb',k:150,p:3.5,c:24,f:4.5,price:70,prep:'easy',approx:true,slots:['dinner','snack'],portion:{label:'cup',g:200}},
+ {id:'shawarma',en:'Shawarma wrap',ar:'شاورما',role:'protein',k:230,p:14,c:20,f:10,price:220,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'wrap',g:250}},
+ {id:'feteer',en:'Feteer meshaltet',ar:'فطير مشلتت',role:'carb',k:330,p:6,c:40,f:16,price:120,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:150}},
+ {id:'kebda',en:'Kebda eskandarani',ar:'كبدة إسكندراني',role:'protein',k:200,p:14,c:20,f:8,price:180,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'sandwich',g:200}},
+ {id:'sogok',en:'Sogok (sausage)',ar:'سجق',role:'protein',k:300,p:14,c:6,f:25,price:200,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:40}}
 ];
 
 const PLANS=[
@@ -551,7 +564,8 @@ const BENEFITS=[
  ['كل تمرين بصورته وشرحه، وسجل بكل أرقامك القياسية','Every exercise with its picture and explanation, and a log of all your standard numbers']
 ];
 const PAY={instapay:'01070958508',vodafone:'01070958508',wa:'201157766126'};
-window.DATA={MUSCLES,EQUIP,LIB,byId,FOODS,ALIAS,RETIRED,PLANS,BENEFITS,PAY};
+const FOODS_BASE=FOODS.map(f=>Object.assign({},f));
+window.DATA={MUSCLES,EQUIP,LIB,byId,FOODS,FOODS_BASE,ALIAS,RETIRED,PLANS,BENEFITS,PAY};
 })();
 
 /* ============ Body map: anatomy figures + tappable muscle regions ============ */
@@ -907,6 +921,12 @@ const MEAL_ORDER={3:['breakfast','lunch','dinner'],4:['breakfast','lunch','snack
  5:['breakfast','snack','lunch','dinner','snack'],6:['breakfast','snack','lunch','snack','dinner','snack']};
 const SHARES={3:[.3,.4,.3],4:[.27,.33,.12,.28],5:[.22,.12,.3,.25,.11],6:[.2,.1,.27,.1,.23,.1]};
 const food=id=>FOODS.find(f=>f.id===id);
+/* a food added later (from the admin screen) joins the slots it names */
+const ROLE_KEY={protein:'p',carb:'c',fat:'f',veg:'v'};
+const IN_TPL=new Set();
+Object.keys(EGY).forEach(k=>['p','c','f','v','fr'].forEach(kk=>(EGY[k][kk]||[]).forEach(id=>IN_TPL.add(id))));
+const slotPool=(slot,key)=>((EGY[slot]&&EGY[slot][key])||[]).map(food).filter(Boolean)
+  .concat(FOODS.filter(f=>!IN_TPL.has(f.id)&&Array.isArray(f.slots)&&f.slots.includes(slot)&&ROLE_KEY[f.role]===key));
 /* ---- food prices: one editable table, one date stamp ---- */
 const px=f=>{ const o=window.DATA.PRICES; const v=o&&o[f.id]; return (v==null||!isFinite(v)||v<=0)?f.price:v; };
 const costOf=(f,g)=>px(f)*(g/1000);
@@ -928,7 +948,9 @@ const PORT={
   banana:[100,200], dates:[30,60], orange:[150,250], apple:[120,200],
   oil:[5,15], oliveoil:[5,15], ghee:[5,15], tahini:[15,35], peanut:[15,35], peanutbutter:[15,15],
   tomato:[100,200], cucumber:[100,200], onion:[50,100], okra:[150,250], greenbeans:[150,250],
-  zucchini:[150,250], salad:[100,200], eggplant:[150,250]
+  zucchini:[150,250], salad:[100,200], eggplant:[150,250],
+  koshary:[200,500], molokhia:[150,350], taameya:[60,150], mahshi:[200,400], hawawshi:[150,300],
+  besara:[200,400], rozbelaban:[150,300], shawarma:[150,350], feteer:[100,250], kebda:[150,300], sogok:[50,150]
 };
 /* how much of one food the whole day may hold */
 const DAYMAX={oil:30,oliveoil:15,ghee:15,tahini:35,peanut:35,peanutbutter:15,baladi:150,fino:120};
@@ -967,7 +989,7 @@ function egyptDay(nut,profile,seed){
   const sd=Math.abs(parseInt(seed,10)||0);
   const meals=[]; const catUse={}, foodUse={};
   const r5=(v,step)=>Math.max(0,Math.round(v/step)*step);
-  const vegPick=(tpl,i)=>tpl.v.map(food).filter(Boolean)[(sd+i)%Math.max(1,tpl.v.length)];
+  const vegPick=(list,i)=>list.filter(Boolean)[(sd+i)%Math.max(1,list.length)];
   /* one piece of fruit and a glass of milk at breakfast: rotated, fixed portion, taken off the meal's targets */
   const FRUIT_G={banana:120,orange:200,dates:40,apple:150};
   const extrasFor=(tpl,i)=>{
@@ -981,23 +1003,24 @@ function egyptDay(nut,profile,seed){
   // per meal: rotate the protein and the carb across the week, then solve grams inside the portion limits
   const solveMeal=(slot,mealP,mealK,mealF,i)=>{
     const tpl=EGY[slot];
-    const pAll=tpl.p.map(food).filter(f=>f&&!f.premium);
+    const TP=slotPool(slot,'p'), TC=slotPool(slot,'c'), TF=slotPool(slot,'f'), TV=slotPool(slot,'v');
+    const pAll=TP.filter(f=>f&&!f.premium);
     const pRank=pAll.map(f=>({f,s:px(f)/f.p*(1+0.7*(catUse[catOf(f)]||0))})).sort((a,b)=>a.s-b.s);
     const pPool=pRank.slice(0,3).map(x=>x.f);
     const rot=(sd+i)%Math.max(1,pPool.length);
     let pf=pPool[rot]||pRank[0].f;
     if(pf&&pf.p/100*LIM(pf)[0]>mealP*1.6&&pPool.length>1) pf=pPool[(rot+1)%pPool.length];
 
-    const cAll=tpl.c.map(food).filter(Boolean);
+    const cAll=TC.filter(Boolean);
     const cRank=cAll.map(f=>({f,s:px(f)/f.k*(foodUse[f.id]?1.4:1)})).sort((a,b)=>a.s-b.s);
     const cPool=cRank.slice(0,3).map(x=>x.f);
     const cCands=cPool.concat(cRank.slice(3,5).map(x=>x.f));
-    const fAll=tpl.f.map(food).filter(Boolean);
+    const fAll=TF.filter(Boolean);
     const fRank=fAll.map(f=>({f,s:px(f)/f.f})).sort((a,b)=>a.s-b.s).map(x=>x.f);
     const fCands=(slot==='breakfast'&&fRank.length)
       ? [fRank[(sd+i)%fRank.length]]
       : fRank.slice(0,2).concat([null]);
-    const vf=vegPick(tpl,i);
+    const vf=vegPick(TV,i);
     const vegG=vf?150:0;
     const extras=extrasFor(tpl,i);
     const exK=extras.reduce((a,x)=>a+x.f.k*x.g/100,0), exP=extras.reduce((a,x)=>a+x.f.p*x.g/100,0),
@@ -1150,7 +1173,7 @@ function egyptDay(nut,profile,seed){
         const host=open[0];
         if(host){
           const gap=nut.fat-t.f;
-          const ff=pickFat(EGY[host.slot].f,{},sd);
+          const ff=pickFat(slotPool(host.slot,'f').map(f=>f.id),{},sd);
           if(ff&&LIM(ff)[0]*ff.f/100<=gap+6)
             host.items.push({f:ff,g:Math.max(LIM(ff)[0],Math.min(LIM(ff)[1],r5(gap/(ff.f/100),5)))});
         }
@@ -1202,7 +1225,7 @@ function egyptDay(nut,profile,seed){
     let done=false;
     for(const {m} of ranked){
       const tpl=EGY[m.slot];
-      const cheap=tpl.p.map(food).filter(f=>f&&!f.premium).sort((a,b)=>px(a)/a.p-px(b)/b.p)[0];
+      const cheap=slotPool(m.slot,'p').filter(f=>f&&!f.premium).sort((a,b)=>px(a)/a.p-px(b)/b.p)[0];
       const cur=m.items.find(it=>it.f.role==='protein');
       if(!cheap||!cur||cheap.id===cur.f.id) continue;
       const i=order.indexOf(m.slot);
@@ -1229,7 +1252,7 @@ function egyptDay(nut,profile,seed){
       }else{
         const host=meals.filter(m=>m.items.length<4).sort((a,b)=>a.totals.f-b.totals.f)[0];
         if(host){
-          const ff=pickFat(EGY[host.slot].f,{},sd);
+          const ff=pickFat(slotPool(host.slot,'f').map(f=>f.id),{},sd);
           if(ff) host.items.push({f:ff,g:Math.max(10,Math.min(LIM(ff)[1],r5(dF/(ff.f/100),5)))});
         }
       }
@@ -1383,7 +1406,7 @@ const hasCloud=!!(CFG.url&&CFG.anonKey);
 
 const blank=()=>({
   v:2, startedAt:new Date().toISOString(),
-  profile:null, plan:null, sessions:[], bw:[], draft:null,
+  profile:null, plan:null, sessions:[], bw:[], draft:null, log:[], foodRows:null,
   settings:{theme:'dark',lang:'en',bar:20,plates:[25,20,15,10,5,2.5,1.25],rest:120,unit:'kg',autoRelease:false},
   auth:null, sub:null, sync:{at:null,state:'off',msg:''},
   prices:{}, pricesAt:'2026-12'
@@ -1421,6 +1444,24 @@ function stripRetired(){
   if(S.draft&&Array.isArray(S.draft.sets)) S.draft.sets=drop(S.draft.sets);
 }
 function uid(){ return 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,7); }
+
+/* ---------- the food library: built-ins plus whatever the admin added ---------- */
+function applyFoodRows(rows){
+  if(!window.DATA||!window.DATA.FOODS) return;
+  const base=(window.DATA.FOODS_BASE||window.DATA.FOODS).map(f=>Object.assign({},f));
+  const byId={}; base.forEach(f=>byId[f.id]=f);
+  (rows||[]).forEach(r=>{
+    if(!r||!r.id) return;
+    if(r.deleted){ delete byId[r.id]; return; }
+    const f={id:r.id,en:r.en||r.id,ar:r.ar||r.en||r.id,role:r.role||'carb',
+      k:Number(r.k)||0,p:Number(r.p)||0,c:Number(r.c)||0,f:Number(r.f)||0,price:Number(r.price)||0,
+      approx:!!r.approx,slots:Array.isArray(r.slots)?r.slots:[],prep:'easy'};
+    if(r.portion&&r.portion.g) f.portion=r.portion;
+    byId[r.id]=Object.assign({},byId[r.id]||{},f);
+  });
+  const list=Object.values(byId);
+  window.DATA.FOODS.length=0; list.forEach(f=>window.DATA.FOODS.push(f));
+}
 
 /* ---------- legacy import (old app backup JSON) ---------- */
 function importLegacy(obj){
@@ -1589,6 +1630,8 @@ const Sync={
       }
       if(sub&&sub[0]) S.sub=sub[0];
       try{ await this.loadPrices(); }catch(e){}
+      try{ await this.loadFoods(); }catch(e){}
+      try{ await this.pullLog(); }catch(e){}
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
       save();
     }catch(e){ S.sync={at:S.sync.at,state:'error',msg:String(e.message||e).slice(0,120)}; save(); }
@@ -1603,9 +1646,56 @@ const Sync={
       if(S.profile) await this.rest('profiles',{method:'POST',body:JSON.stringify({user_id:S.auth.user.id,data:Object.assign({},S.profile,{plan:S.plan||null,owner:S.auth.user.id}),updated_at:now})});
       if(rows.length) await this.rest('sessions',{method:'POST',body:JSON.stringify(rows)});
       if(bw.length) await this.rest('body_weights',{method:'POST',body:JSON.stringify(bw)});
+      await this.pushLog();
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
       save();
     }catch(e){ S.sync={at:S.sync.at,state:'error',msg:String(e.message||e).slice(0,120)}; save(); }
+  },
+  /* ---------- food log: one row per food per day, on the account ---------- */
+  async pushLog(){
+    if(!S.auth) return;
+    const rows=(S.log||[]).map(x=>({id:x.id,user_id:S.auth.user.id,date:x.date,food_id:x.foodId||null,
+      name:x.name||'',grams:x.g||0,kcal:x.k||0,protein:x.p||0,carbs:x.c||0,fat:x.f||0,
+      cost:x.cost||0,source:x.src||'table',updated_at:new Date().toISOString()}));
+    if(rows.length) await this.rest('food_logs',{method:'POST',body:JSON.stringify(rows)});
+  },
+  async pullLog(){
+    if(!S.auth) return;
+    const r=await this.rest('food_logs?select=*&user_id=eq.'+S.auth.user.id+'&order=date.desc&limit=800');
+    const byId={}; (S.log||[]).forEach(x=>byId[x.id]=x);
+    (r||[]).forEach(x=>{
+      const loc=byId[x.id];
+      if(loc&&(x.updated_at||'')<(loc.updatedAt||'')) return;
+      byId[x.id]={id:x.id,date:x.date,foodId:x.food_id,name:x.name,g:Number(x.grams)||0,
+        k:Number(x.kcal)||0,p:Number(x.protein)||0,c:Number(x.carbs)||0,f:Number(x.fat)||0,
+        cost:Number(x.cost)||0,src:x.source||'table',updatedAt:x.updated_at};
+    });
+    S.log=Object.values(byId);
+  },
+  async logDelete(id){
+    S.log=(S.log||[]).filter(x=>x.id!==id); save();
+    try{ await this.rest('food_logs?id=eq.'+encodeURIComponent(id),{method:'DELETE'}); }catch(e){}
+  },
+  /* the coach reads a client's week */
+  async coachLogs(uid){
+    return this.rest('food_logs?select=*&user_id=eq.'+uid+'&order=date.desc&limit=400');
+  },
+  /* ---------- the food library, admin owned ---------- */
+  async loadFoods(){
+    try{
+      const r=await this.rest('foods?select=*');
+      if(Array.isArray(r)){ S.foodRows=r; applyFoodRows(r); save(); }
+      return r;
+    }catch(e){ return null; }
+  },
+  async saveFood(row){
+    const body=Object.assign({updated_at:new Date().toISOString()},row);
+    await this.rest('foods',{method:'POST',body:JSON.stringify([body])});
+    await this.loadFoods();
+  },
+  async deleteFood(id){
+    await this.rest('foods',{method:'POST',body:JSON.stringify([{id:id,deleted:true,updated_at:new Date().toISOString()}])});
+    await this.loadFoods();
   },
   async loadSub(){
     if(!S.auth) return null;
@@ -1613,16 +1703,18 @@ const Sync={
     catch(e){ return null; }
   },
   async coachClient(uid){
-    const [prof,sess,bw,sub,notes,pays]=await Promise.all([
+    const [prof,sess,bw,sub,notes,pays,logs]=await Promise.all([
       this.rest('profiles?select=*&user_id=eq.'+uid),
       this.rest('sessions?select=*&user_id=eq.'+uid+'&order=date.desc&limit=60'),
       this.rest('body_weights?select=*&user_id=eq.'+uid+'&order=date.desc&limit=60'),
       this.rest('subscriptions?select=*&user_id=eq.'+uid),
       this.rest('coach_notes?select=*&user_id=eq.'+uid),
-      this.rest('payments?select=*&user_id=eq.'+uid+'&order=created_at.desc&limit=50')
+      this.rest('payments?select=*&user_id=eq.'+uid+'&order=created_at.desc&limit=50'),
+      this.rest('food_logs?select=*&user_id=eq.'+uid+'&order=date.desc&limit=400')
     ]);
     return {profile:(prof&&prof[0]&&prof[0].data)||null, sessions:sess||[], bw:bw||[],
-      sub:(sub&&sub[0])||null, note:(notes&&notes[0]&&notes[0].note)||'', payments:pays||[]};
+      sub:(sub&&sub[0])||null, note:(notes&&notes[0]&&notes[0].note)||'', payments:pays||[],
+      logs:logs||[]};
   },
   async saveCoachNote(uid,note){
     await this.rest('coach_notes',{method:'POST',body:JSON.stringify({user_id:uid,note:note||'',updated_at:new Date().toISOString()})});
@@ -1773,7 +1865,7 @@ function subState(){
 window.STORE={
   get state(){return S;}, set state(v){S=v;},
   signupMode(){ return (CFG.signupMode||'invite'); },
-  load,save,uid,importLegacy,Sync,subState,hasCloud,CFG,KEY
+  load,save,uid,importLegacy,Sync,subState,hasCloud,CFG,KEY,applyFoodRows
 };
 })();
 
@@ -2215,8 +2307,130 @@ function vFood(){
         <span>${esc(L(it.f.en,it.f.ar))}</span>
         <span class="num"><b>${it.g} g</b> <span class="tiny faint">· ${it.kcal} kcal · ${it.cost}ج</span></span></div>`).join('')}</div></div>`).join('')}
     <p class="note" style="margin-top:12px">${L('Weights are as bought: dry rice and lentils, raw meat. Swap any item for another in the same group and keep the grams.','الأوزان زي ما بتشتريها: رز وعدس ناشف، ولحمة نيئة. بدّل أي صنف بصنف من نفس المجموعة وبنفس الجرامات.')}</p>
+    ${vFoodLog(nut)}
     ${priceLine()}
   </div>${waFooter()}`;
+}
+
+/* ---------- Food log: what the client actually ate ---------- */
+function logTotals(list){
+  return (list||[]).reduce((a,x)=>{ a.k+=x.k||0; a.p+=x.p||0; a.c+=x.c||0; a.f+=x.f||0; a.cost+=x.cost||0; return a; },
+    {k:0,p:0,c:0,f:0,cost:0});
+}
+function logRowsFor(date){ return (S.log||[]).filter(x=>x.date===date); }
+function vFoodLog(nut){
+  const date=todayStr();
+  const rows=logRowsFor(date);
+  const T=logTotals(rows);
+  const leftK=Math.round(nut.kcal-T.k), leftP=Math.round(nut.protein-T.p),
+        leftC=Math.round(nut.carbs-T.c), leftF=Math.round(nut.fat-T.f);
+  const stat=(label,val,left,unit)=>`<div style="text-align:center;flex:1">
+      <div style="font-size:16px;font-weight:700">${Math.round(val)}${unit}</div>
+      <div class="tiny faint">${label}</div>
+      <div class="tiny" style="color:${left<0?'var(--warn)':'var(--ink3)'}">${left>=0?'-':'+'}${Math.abs(Math.round(left))} ${L('left','فاضل')}</div></div>`;
+  return `<div class="sec"><h2>${L('What I ate today','اللي أكلته النهارده')}</h2>
+      <span class="link" data-act="foodadd">${L('Add food','ضيف أكل')}</span></div>
+    <div class="card">
+      <div class="row" style="gap:6px;justify-content:space-around">
+        ${stat(L('kcal','سعر'),T.k,leftK,'')}
+        ${stat(L('protein','بروتين'),T.p,leftP,'g')}
+        ${stat(L('carbs','كارب'),T.c,leftC,'g')}
+        ${stat(L('fat','دهون'),T.f,leftF,'g')}
+      </div>
+      <div class="between" style="margin-top:10px;border-top:1px solid var(--line);padding-top:8px">
+        <span class="tiny faint">${L('Logged cost','تكلفة المسجل')}</span>
+        <b>${Math.round(T.cost*10)/10} ${L('EGP','ج')}</b></div>
+    </div>
+    ${rows.length?rows.map(x=>`<div class="card" style="margin-top:8px">
+      <div class="between"><b>${esc(x.name)}${x.src==='manual'?` <span class="badge">${L('not from the list','مش من القايمة')}</span>`:''}</b>
+        <span class="num"><b>${Math.round(x.g)} g</b></span></div>
+      <div class="between" style="margin-top:4px">
+        <span class="tiny faint">${Math.round(x.k)} kcal · ${Math.round(x.p)}P ${Math.round(x.c)}C ${Math.round(x.f)}F · ${Math.round(x.cost*10)/10}ج</span>
+        <span><button class="btn sm ghost" data-act="foodedit" data-id="${esc(x.id)}">✎</button>
+        <button class="btn sm ghost" data-act="fooddel" data-id="${esc(x.id)}">🗑</button></span></div>
+    </div>`).join(''):`<p class="note" style="margin-top:10px">${L('Nothing logged yet today. Tap Add food and type the grams.','لسه مسجلتش حاجة النهارده. اضغط ضيف أكل واكتب الجرامات.')}</p>`}
+    <button class="btn ghost" style="margin-top:10px" data-act="foodmanual">${L('Not in the list? Type it','مش في القايمة؟ اكتبه')}</button>`;
+}
+/* the searchable picker: the client's own food table */
+function vFoodPick(){
+  const q=(window.__foodq||'').toLowerCase().trim();
+  const list=(window.DATA.FOODS||[]).filter(f=>!f.premium)
+    .filter(f=>!q||f.en.toLowerCase().includes(q)||(f.ar||'').includes(q));
+  return `<label class="field"><span>${L('Search the food table','دوّر في جدول الأكل')}</span>
+    <input class="input" id="foodq" data-bind="foodq" value="${esc(window.__foodq||'')}" placeholder="${L('koshary, molokhia, banana…','كشري، ملوخية، موز…')}"></label>
+    <div style="margin-top:10px;max-height:46vh;overflow:auto">
+    ${list.length?list.map(f=>`<button class="opt" data-act="foodpick" data-id="${esc(f.id)}">
+      <span><span class="t">${esc(L(f.en,f.ar))}</span>
+      <span class="tiny faint">${f.k} kcal · ${f.p}P ${f.c}C ${f.f}F ${L('per 100 g','لكل ١٠٠ جم')} · ${Math.round(ENG.priceOf(f))}ج/kg${f.approx?' · '+L('approx','تقديري'):''}</span></span></button>`).join('')
+      :`<p class="note">${L('Nothing matches. Use “Not in the list” to type it.','مفيش حاجة مطابقة. استخدم «مش في القايمة» واكتبه.')}</p>`}</div>`;
+}
+function vFoodEntry(foodId,grams){
+  const f=(window.DATA.FOODS||[]).find(x=>x.id===foodId);
+  if(!f) return '';
+  const g=grams||(f.portion&&f.portion.g)||100;
+  const k=f.k*g/100, p=f.p*g/100, c=f.c*g/100, fa=f.f*g/100, cost=ENG.priceOf(f)*g/1000;
+  const shortcuts=[];
+  if(f.portion) shortcuts.push([f.portion.label,f.portion.g]);
+  shortcuts.push(['100 g',100]);
+  if(f.role==='protein') shortcuts.push(['150 g',150]);
+  if(f.role==='carb') shortcuts.push(['cup',200]);
+  if(f.role==='fat') shortcuts.push(['tbsp',15]);
+  return `<div class="card"><div class="between"><b>${esc(L(f.en,f.ar))}</b>
+      <span class="tiny faint">${f.approx?L('estimate','تقديري'):''}</span></div>
+    <div class="chips" style="margin-top:8px">${shortcuts.map(([lab,gg])=>
+      `<button class="chip" data-act="foodgrams" data-id="${esc(f.id)}" data-g="${gg}">${lab} · ${gg}g</button>`).join('')}</div>
+    <label class="field" style="margin-top:10px"><span>${L('Grams','الجرامات')}</span>
+      <input class="input" id="fg" type="number" inputmode="decimal" step="5" min="1" value="${g}"></label>
+    <div class="kv"><span>${L('kcal','سعر')}</span><b>${Math.round(k)}</b></div>
+    <div class="kv"><span>${L('Protein / carbs / fat','بروتين / كارب / دهون')}</span><b>${Math.round(p)} / ${Math.round(c)} / ${Math.round(fa)} g</b></div>
+    <div class="kv"><span>${L('Cost','التكلفة')}</span><b>${Math.round(cost*10)/10} ${L('EGP','ج')}</b></div>
+    <button class="btn" style="margin-top:12px" data-act="foodsave" data-id="${esc(f.id)}" data-edit="${esc(window.__foodEditId||'')}">${L('Add to today','ضيفه للنهارده')}</button></div>`;
+}
+/* ---------- admin: the food library ---------- */
+function vFoodsAdmin(){
+  const list=(window.DATA.FOODS||[]).slice().sort((a,b)=>(a.role||'').localeCompare(b.role||'')||a.en.localeCompare(b.en));
+  const roleName={protein:L('Protein','بروتين'),carb:L('Carb','كارب'),fat:L('Fat','دهون'),veg:L('Veg','خضار')};
+  let last='';
+  return `<div class="top"><div class="topin"><button class="iconbtn" data-act="tab" data-v="admin">‹</button>
+    <div class="bname">${L('Foods','الأكل')}<small>${L('His table, his numbers','جدوله وأرقامه')}</small></div>
+    <div class="spacer"></div><button class="iconbtn" data-act="foodnew">＋</button></div></div>
+  <div class="wrap" style="padding-top:14px">
+    <p class="note">${L('Every client reads this table. Change a number and the plan, the log and the cost follow. Composite dishes are marked approximate.','كل العملاء بيقروا الجدول ده. غيّر رقم والخطة والسجل والتكلفة بتتحدث. الأكلات المركبة متعلمة تقديري.')}</p>
+    <button class="btn" style="margin:10px 0" data-act="foodnew">${L('Add a food','ضيف أكل')}</button>
+    ${list.map(f=>{
+      const head=f.role!==last?(last=f.role,`<div class="sec"><h2>${roleName[f.role]||f.role}</h2></div>`):'';
+      return head+`<div class="card" style="margin-bottom:6px">
+        <div class="between"><b>${esc(L(f.en,f.ar))}</b>
+          <span class="tiny faint">${Math.round(ENG.priceOf(f))}ج/kg</span></div>
+        <div class="between" style="margin-top:4px">
+          <span class="tiny faint">${f.k} kcal · ${f.p}P ${f.c}C ${f.f}F ${L('per 100 g','لكل ١٠٠ جم')}${f.approx?' · '+L('approx','تقديري'):''}</span>
+          <span><button class="btn sm ghost" data-act="foodeditrow" data-id="${esc(f.id)}">✎</button>
+          <button class="btn sm ghost" data-act="fooddelrow" data-id="${esc(f.id)}">🗑</button></span></div></div>`;
+    }).join('')}
+  </div>`;
+}
+function vFoodForm(f){
+  f=f||{};
+  const slots=(f.slots||[]).join(',');
+  return `<div class="grid2">
+    <label class="field"><span>${L('Name (English)','الاسم (إنجليزي)')}</span><input class="input" id="fe_en" value="${esc(f.en||'')}"></label>
+    <label class="field"><span>${L('Name (Arabic)','الاسم (عربي)')}</span><input class="input" id="fe_ar" value="${esc(f.ar||'')}"></label></div>
+    <label class="field"><span>${L('Group','المجموعة')}</span><select class="input" id="fe_role">
+      ${['protein','carb','fat','veg'].map(r=>`<option value="${r}" ${f.role===r?'selected':''}>${r}</option>`).join('')}</select></label>
+    <div class="grid2">
+      <label class="field"><span>${L('kcal / 100g','سعر / ١٠٠جم')}</span><input class="input" id="fe_k" type="number" inputmode="decimal" value="${f.k!=null?f.k:''}"></label>
+      <label class="field"><span>${L('Protein g','بروتين')}</span><input class="input" id="fe_p" type="number" inputmode="decimal" value="${f.p!=null?f.p:''}"></label>
+      <label class="field"><span>${L('Carbs g','كارب')}</span><input class="input" id="fe_c" type="number" inputmode="decimal" value="${f.c!=null?f.c:''}"></label>
+      <label class="field"><span>${L('Fat g','دهون')}</span><input class="input" id="fe_f" type="number" inputmode="decimal" value="${f.f!=null?f.f:''}"></label>
+      <label class="field"><span>${L('Price EGP/kg','السعر جنيه/كجم')}</span><input class="input" id="fe_price" type="number" inputmode="decimal" value="${f.price!=null?Math.round(ENG.priceOf(f)):''}"></label>
+      <label class="field"><span>${L('Portion grams','حجم الحصة')}</span><input class="input" id="fe_portion" type="number" inputmode="numeric" value="${f.portion&&f.portion.g?f.portion.g:''}"></label></div>
+    <label class="field"><span>${L('Meals it belongs to','الوجبات')}</span>
+      <input class="input" id="fe_slots" value="${esc(slots)}" placeholder="breakfast,lunch,dinner"></label>
+    <label class="row" style="gap:8px;align-items:center;margin-top:8px">
+      <input type="checkbox" id="fe_approx" ${f.approx?'checked':''}>
+      <span class="small">${L('Numbers are an estimate','الأرقام تقديرية')}</span></label>
+    <button class="btn" style="margin-top:12px" data-act="foodsaverow" data-id="${esc(f.id||'')}">${L('Save','احفظ')}</button>
+    ${f.id?`<button class="btn ghost" style="margin-top:8px" data-act="fooddelrow" data-id="${esc(f.id)}">${L('Delete this food','امسح الأكل ده')}</button>`:''}`;
 }
 
 /* ---------- Me ---------- */
@@ -2537,6 +2751,32 @@ function vAuthGate(){
 }
 
 /* ---------- Coach view (admin reading one client) ---------- */
+function vCoachLogs(d){
+  const rows=(d.logs||[]).map(x=>({id:x.id,date:(x.date||'').slice(0,10),name:x.name,g:Number(x.grams)||0,
+    k:Number(x.kcal)||0,p:Number(x.protein)||0,c:Number(x.carbs)||0,f:Number(x.fat)||0,
+    cost:Number(x.cost)||0,src:x.source||'table'}));
+  const days={}; rows.forEach(r=>{ (days[r.date]=days[r.date]||[]).push(r); });
+  const dates=Object.keys(days).sort().reverse().slice(0,7);
+  const prof=d.profile||{}; let nut=null;
+  try{ nut=prof&&prof.sex?window.ENG.nutrition(prof):null; }catch(e){ nut=null; }
+  if(!dates.length) return `<div class="sec"><h2>${L('Food log','سجل الأكل')}</h2></div>
+    <p class="note">${L('Nothing logged yet.','لسه مسجلش أكل.')}</p>`;
+  return `<div class="sec"><h2>${L('Food log','سجل الأكل')}</h2>
+      <span class="tiny faint">${L('Last 7 logged days','آخر ٧ أيام مسجلة')}</span></div>
+    ${dates.map(dt=>{
+      const list=days[dt], t=logTotals(list);
+      const off=nut?Math.round((t.k-nut.kcal)/nut.kcal*100):null;
+      const tag=off==null?'':(Math.abs(off)<=10?`<span class="badge pr">${L('on target','على الهدف')}</span>`
+        :`<span class="badge" style="color:var(--warn)">${off>0?'+':''}${off}%</span>`);
+      return `<div class="card" style="margin-bottom:8px">
+        <div class="between"><b>${dt}</b>${tag}</div>
+        <div class="tiny faint" style="margin-top:4px">${Math.round(t.k)} kcal${nut?` / ${nut.kcal}`:''} · ${Math.round(t.p)}P ${Math.round(t.c)}C ${Math.round(t.f)}F · ${Math.round(t.cost)}ج</div>
+        <div style="margin-top:6px">${list.slice(0,12).map(x=>`<div class="kv" style="padding:3px 0">
+          <span class="small">${esc(x.name)}${x.src==='manual'?` <span class="badge">${L('typed','مكتوب')}</span>`:''}</span>
+          <span class="num tiny">${Math.round(x.g)} g · ${Math.round(x.k)} kcal</span></div>`).join('')}</div>
+      </div>`;
+    }).join('')}`;
+}
 function vCoach(d){
   d=d||{};
   const p=d.profile||{}, plan=p.plan||null, ses=d.sessions||[], bw=d.bw||[];
@@ -2574,6 +2814,7 @@ function vCoach(d){
       <div class="between"><b>${esc(x.name||'Session')}</b><span class="tiny faint">${(x.date||'').slice(0,10)}</span></div>
       <div style="margin-top:6px">${(x.sets||[]).map(st=>`<div class="kv" style="padding:3px 0"><span>${esc(exName?exName(st.ex||st.exId||''):(st.ex||st.exId||''))}</span>
         <span class="num">${st.kg||0} kg × ${st.reps||0}${st.rpe?' @'+st.rpe:''}</span></div>`).join('')||'<span class="tiny faint">—</span>'}</div></div>`).join(''):`<p class="note">${L('No sessions logged yet.','مفيش حصص مسجلة.')}</p>`}
+    ${vCoachLogs(d)}
     <div class="sec"><h2>${L('Payments','المدفوعات')}</h2></div>
     ${(d.payments||[]).length?`<div class="card">${d.payments.map(p=>`<div class="kv"><span>${esc(p.plan_name||'')} · ${esc(p.method||'')}</span>
       <span class="num"><b>${p.amount} ${L('EGP','ج')}</b> <span class="tiny faint">${(p.created_at||'').slice(0,10)}</span></span></div>`).join('')}</div>`
@@ -2633,6 +2874,9 @@ function vAdmin(rows){
     <button class="btn gate" data-act="payments" style="margin-bottom:10px">
       <span class="gicon">💰</span><span class="gtxt"><b>${L('Payments','المدفوعات')}</b>
       <small>${L('Who is expiring, record a payment','مين هيخلص، سجّل دفعة')}</small></span><span class="gchev">›</span></button>
+    <button class="btn gate" data-act="foods" style="margin-bottom:10px">
+      <span class="gicon">🥘</span><span class="gtxt"><b>${L('Foods','الأكل')}</b>
+      <small>${L('Add, edit and delete a food with its macros and price','ضيف وعدّل وامسح أكل بأرقامه وسعره')}</small></span><span class="gchev">›</span></button>
     <div class="card flush">${(rows||[]).length?`<table class="tbl"><thead><tr>
       <th>${L('User','المستخدم')}</th><th>${L('Status','الحالة')}</th><th class="r">${L('Ends','ينتهي')}</th></tr></thead><tbody>
       ${rows.map(r=>`<tr><td>${esc(r.email||r.user_id.slice(0,8))}<div class="tiny faint">${(r.created_at||'').slice(0,10)}</div></td>
@@ -2665,7 +2909,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
+window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -2701,14 +2945,15 @@ function render(){
   else if(route==='coach'){ body=V.vCoach(coachData); }
   else if(route==='payments'){ body=V.vPayments(adminRows,payList); }
   else if(route==='admin'){ body=V.vAdmin(adminRows); }
+  else if(route==='foods'){ body=V.vFoodsAdmin(); }
   else if(st.mode==='cloud'&&!st.active){ body=V.vLock(); }
   else if(route==='onboard'){ body=V.vOnboard(); }
   else{
     const map={today:V.vToday,plan:V.vPlan,lib:V.vLib,body:V.vBody,prog:V.vProgress,food:V.vFood,me:V.vMe,plans:V.vPlans};
     body=(map[route]||V.vToday)();
   }
-  const nav=(route==='onboard'||route==='admin'||route==='chpass')?'':V.tabs(route);
-  const top=(route==='onboard'||route==='admin'||route==='chpass')?'':V.topbar();
+  const nav=(route==='onboard'||route==='admin'||route==='chpass'||route==='foods')?'':V.tabs(route);
+  const top=(route==='onboard'||route==='admin'||route==='chpass'||route==='foods')?'':V.topbar();
   document.getElementById('app').innerHTML=top+body+nav+`<div class="timer" id="timerbar"></div>`;
   renderTimer();
 }
@@ -2995,6 +3240,67 @@ async function loadAdmin(){
   }
 }
 
+/* ---------- food log helpers ---------- */
+function saveFoodEntry(foodId,grams,editId){
+  const s=S(); const f=(window.DATA.FOODS||[]).find(x=>x.id===foodId);
+  if(!f){ toast(L('Food not found','الأكل مش موجود')); return; }
+  const g=Math.max(1,Math.round((grams||0)*10)/10);
+  if(!(g>0)){ toast(L('Type the grams','اكتب الجرامات')); return; }
+  const row={id:editId||('f'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)),
+    date:V.todayStr(),foodId:f.id,name:V.L(f.en,f.ar),g:g,
+    k:f.k*g/100,p:f.p*g/100,c:f.c*g/100,f:f.f*g/100,cost:E.priceOf(f)*g/1000,
+    src:'table',updatedAt:new Date().toISOString()};
+  if(editId) s.log=(s.log||[]).map(x=>x.id===editId?row:x); else (s.log=s.log||[]).unshift(row);
+  window.__foodEditId=null;
+  ST.save(); ST.Sync.queue(); closeSheet(); R();
+  toast(L('Logged','اتسجل')+': '+row.name+' '+Math.round(g)+'g');
+}
+function openManualFood(row){
+  openSheet(L('Not in the list','مش في القايمة'),`
+    <p class="note">${L('Type what you ate and the calories. Your coach sees it is hand-entered, not from the table.','اكتب اللي أكلته والسعرات. المدرب بيشوف إنه مكتوب بإيدك مش من الجدول.')}</p>
+    <label class="field"><span>${L('What was it','كان إيه')}</span><input class="input" id="fm_name" value="${esc(row?row.name:'')}" placeholder="${L('koshary from the corner','كشري من عند الراجل')}"></label>
+    <div class="grid2"><label class="field"><span>${L('Grams','الجرامات')}</span>
+      <input class="input" id="fm_g" type="number" inputmode="decimal" value="${row?Math.round(row.g):''}"></label>
+      <label class="field"><span>${L('kcal in that portion','سعرات الحصة دي')}</span>
+      <input class="input" id="fm_k" type="number" inputmode="decimal" value="${row?Math.round(row.k):''}"></label></div>
+    <button class="btn" style="margin-top:12px" data-act="foodmanuals" data-edit="${esc(row?row.id:'')}">${L('Save','احفظ')}</button>`);
+}
+function saveManualFood(editId){
+  const s=S();
+  const name=(document.getElementById('fm_name')||{}).value||'';
+  const g=n((document.getElementById('fm_g')||{}).value);
+  const k=n((document.getElementById('fm_k')||{}).value);
+  if(!name.trim()){ toast(L('Type the name','اكتب الاسم')); return; }
+  if(!(k>0)){ toast(L('Type the calories','اكتب السعرات')); return; }
+  const row={id:editId||('m'+Date.now().toString(36)+Math.random().toString(36).slice(2,6)),
+    date:V.todayStr(),foodId:null,name:name.trim().slice(0,60),g:g||0,k:k,p:0,c:0,f:0,cost:0,
+    src:'manual',updatedAt:new Date().toISOString()};
+  if(editId) s.log=(s.log||[]).map(x=>x.id===editId?row:x); else (s.log=s.log||[]).unshift(row);
+  ST.save(); ST.Sync.queue(); closeSheet(); R();
+  toast(L('Logged','اتسجل'));
+}
+/* ---------- admin: save a food ---------- */
+function saveFoodRow(id){
+  const val=x=>{ const el=document.getElementById(x); return el?el.value:''; };
+  const en=val('fe_en').trim(), ar=val('fe_ar').trim();
+  if(!en){ toast(L('Type a name','اكتب الاسم')); return; }
+  const role=val('fe_role')||'carb';
+  const k=parseFloat(val('fe_k')), pr=parseFloat(val('fe_p')), cb=parseFloat(val('fe_c')), fa=parseFloat(val('fe_f'));
+  const price=parseFloat(val('fe_price'));
+  if(!(k>=0)||!isFinite(k)){ toast(L('kcal per 100 g is required','سعرات ١٠٠ جم مطلوبة')); return; }
+  const slots=val('fe_slots').split(',').map(x=>x.trim()).filter(x=>['breakfast','lunch','dinner','snack'].includes(x));
+  const portionG=parseFloat(val('fe_portion'));
+  const newId=id||('x'+en.toLowerCase().replace(/[^a-z0-9]+/g,'').slice(0,16)+Math.random().toString(36).slice(2,4));
+  const row={id:newId,en:en,ar:ar||en,role:role,k:k||0,p:pr||0,c:cb||0,f:fa||0,
+    price:isFinite(price)&&price>0?price:0,approx:!!(document.getElementById('fe_approx')||{}).checked,
+    slots:slots,deleted:false};
+  if(isFinite(portionG)&&portionG>0) row.portion={label:'portion',g:portionG};
+  ST.Sync.saveFood(row).then(async()=>{
+    if(isFinite(price)&&price>0){ try{ await ST.Sync.savePrices(Object.assign({},S().prices,{[newId]:price})); }catch(e){} }
+    closeSheet(); R(); toast(L('Food saved','الأكل اتحفظ'));
+  }).catch(e=>toast(String(e&&e.message||e).slice(0,90)));
+}
+
 /* ---------- click routing ---------- */
 document.addEventListener('click',ev=>{
   const t=ev.target.closest('[data-act]'); if(!t) return;
@@ -3155,6 +3461,38 @@ document.addEventListener('click',ev=>{
     case 'autorelease': s.settings.autoRelease=d.v==='1'; ST.save(); R(); break;
     case 'invitegen': genInvite(); break;
     case 'inviterevoke': revokeInvite(d.code); break;
+    /* ---- food log ---- */
+    case 'foodadd': window.__foodq=''; window.__foodEditId=null; openSheet(L('Add food','ضيف أكل'),V.vFoodPick()); break;
+    case 'foodpick': openSheet(L('Grams','الجرامات'),V.vFoodEntry(d.id)); break;
+    case 'foodgrams': openSheet(L('Grams','الجرامات'),V.vFoodEntry(d.id,parseFloat(d.g)||100)); break;
+    case 'foodsave': {
+      const el=document.getElementById('fg');
+      saveFoodEntry(d.id,parseFloat(el?el.value:'0'),d.edit||null);
+      break; }
+    case 'foodedit': {
+      const row=(S().log||[]).find(x=>x.id===d.id);
+      if(!row) break;
+      if(row.src==='manual'){ openManualFood(row); break; }
+      window.__foodEditId=row.id;
+      openSheet(L('Edit entry','عدّل'),V.vFoodEntry(row.foodId,row.g)); break; }
+    case 'fooddel': ST.Sync.logDelete(d.id).then(()=>{R();toast(L('Deleted','اتمسح'));}); break;
+    case 'foodmanual': openManualFood(null); break;
+    case 'foodmanuals': saveManualFood(d.edit||null); break;
+    /* ---- admin food library ---- */
+    case 'foods': route='foods'; window.scrollTo(0,0); render(); break;
+    case 'foodnew': openSheet(L('New food','أكل جديد'),V.vFoodForm(null)); break;
+    case 'foodeditrow': {
+      const f=(window.DATA.FOODS||[]).find(x=>x.id===d.id);
+      openSheet(L('Edit food','عدّل الأكل'),V.vFoodForm(f||null)); break; }
+    case 'foodsaverow': saveFoodRow(d.id||null); break;
+    case 'fooddelrow': {
+      const f=(window.DATA.FOODS||[]).find(x=>x.id===d.id)||{en:d.id};
+      openSheet(L('Delete food','امسح أكل'),`<p class="note">${L('This removes it from every client\'s table. Entries already logged keep their numbers.','ده هيمسحه من جدول كل العملاء. اللي اتسجل قبل كده بيفضل بأرقامه.')}</p>
+        <div class="card" style="margin-top:10px"><b>${esc(f.en||'')}</b></div>
+        <button class="btn" style="margin-top:12px;background:var(--warn)" data-act="fooddeldo" data-id="${esc(d.id)}">${L('Delete','امسح')}</button>`);
+      break; }
+    case 'fooddeldo': ST.Sync.deleteFood(d.id).then(()=>{ closeSheet(); R(); toast(L('Food deleted','الأكل اتمسح')); })
+        .catch(e=>toast(String(e&&e.message||e).slice(0,90))); break;
     case 'meals': openSheet(L('Meals','الوجبات'),
       [3,4,5,6].map(k=>`<button class="opt ${String(s.profile&&s.profile.meals)===String(k)?'on':''}" data-act="setmeals" data-v="${k}">
         <span class="box">${k}</span><span><span class="t">${k} ${L('meals','وجبات')}</span></span></button>`).join('')); break;
@@ -3165,6 +3503,10 @@ document.addEventListener('click',ev=>{
 document.addEventListener('input',ev=>{
   const el=ev.target.closest('[data-bind]'); if(!el) return;
   const k=el.dataset.bind;
+  if(k==='foodq'){ window.__foodq=el.value; const y=window.scrollY;
+    const sh=document.querySelector('.sheet .sheetin'); if(sh) sh.innerHTML=V.vFoodPick();
+    const q=document.getElementById('foodq'); if(q){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); }
+    window.scrollTo(0,y); return; }
   if(k==='libq'){ V.LIBFILTER.q=el.value; const y=window.scrollY; render(); window.scrollTo(0,y);
     const q=document.getElementById('libq'); if(q){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); } return; }
   V.OB.data[k]=el.value;
@@ -3515,6 +3857,7 @@ window.APP={render,go,toast,openSheet,closeSheet,startTimer};
 async function boot(){
   try{ if(window.STORE.hasCloud&&window.STORE.state.auth) window.STORE.Sync.loadPlans(); }catch(e){}
   ST.load();
+  try{ if(S().foodRows) ST.applyFoodRows(S().foodRows); }catch(e){}
   const s=S();
   // signed in = straight to the data. their profile comes back from the server,
   // so a new phone never has to walk through onboarding again.
