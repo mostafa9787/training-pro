@@ -40,3 +40,30 @@ self.addEventListener('fetch', e => {
     }).catch(() => caches.match(req, { ignoreSearch: true }).then(hit => hit || Response.error()))
   );
 });
+
+/* ---- coach-note push: neutral text only, someone may be looking at the lock screen ---- */
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (_) {}
+  const title = d.title || 'Training System';
+  const body = d.body || 'New note from your coach';
+  e.waitUntil((async () => {
+    // keep a receipt so the app can prove a push actually reached this device
+    try {
+      const c = await caches.open('tp-push');
+      await c.put('./__push', new Response(JSON.stringify({ at: Date.now(), body })));
+    } catch (_) {}
+  })());
+  e.waitUntil(self.registration.showNotification(title, {
+    body, icon: './icons/icon-192.png', badge: './icons/favicon-32.png',
+    tag: 'coach-note', renotify: true, data: { url: './' }
+  }));
+});
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil((async () => {
+    const cs = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const c of cs) { if ('focus' in c) return c.focus(); }
+    if (self.clients.openWindow) return self.clients.openWindow('./');
+  })());
+});
