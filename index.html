@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261216-012357-ea4416d6";</script>
+<script>window.BUILD="20261216-151700-4d2ff072";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1406,7 +1406,7 @@ const hasCloud=!!(CFG.url&&CFG.anonKey);
 
 const blank=()=>({
   v:2, startedAt:new Date().toISOString(),
-  profile:null, plan:null, sessions:[], bw:[], draft:null, log:[], foodRows:null,
+  profile:null, plan:null, sessions:[], bw:[], draft:null, log:[], foodRows:null, note:null, noteSeen:'',
   settings:{theme:'dark',lang:'en',bar:20,plates:[25,20,15,10,5,2.5,1.25],rest:120,unit:'kg',autoRelease:false},
   auth:null, sub:null, sync:{at:null,state:'off',msg:''},
   prices:{}, pricesAt:'2026-12'
@@ -1632,6 +1632,7 @@ const Sync={
       try{ await this.loadPrices(); }catch(e){}
       try{ await this.loadFoods(); }catch(e){}
       try{ await this.pullLog(); }catch(e){}
+      try{ await this.loadMyNote(); }catch(e){}
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
       save();
     }catch(e){ S.sync={at:S.sync.at,state:'error',msg:String(e.message||e).slice(0,120)}; save(); }
@@ -1675,6 +1676,22 @@ const Sync={
   async logDelete(id){
     S.log=(S.log||[]).filter(x=>x.id!==id); save();
     try{ await this.rest('food_logs?id=eq.'+encodeURIComponent(id),{method:'DELETE'}); }catch(e){}
+  },
+  /* the client's own note from his coach: read only, the admin is the only writer */
+  async loadMyNote(){
+    if(!S.auth) return null;
+    try{
+      const r=await this.rest('coach_notes?select=note,updated_at&user_id=eq.'+S.auth.user.id);
+      const row=(r&&r[0])||null;
+      if(row&&(row.note||'').trim()){
+        S.note={text:row.note,at:row.updated_at||''};
+      } else if(S.note&&S.note.text){
+        // a note the coach cleared stays cleared here too
+        S.note=null;
+      }
+      save();
+      return S.note;
+    }catch(e){ return null; }
   },
   /* the coach reads a client's week */
   async coachLogs(uid){
@@ -1953,6 +1970,21 @@ function lastSets(exId){
   for(const s of S.sessions){ const hit=(s.sets||[]).filter(x=>x.ex===exId); if(hit.length) return hit; }
   return [];
 }
+/* the note his coach wrote for him, on the first screen he opens */
+function coachNoteCard(){
+  const nt=S.note;
+  if(!nt||!(nt.text||'').trim()) return '';
+  const fresh=(nt.at||'')>(S.noteSeen||'');
+  const when=nt.at?fmtDate(nt.at.slice(0,10)):'';
+  return `<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
+    <div class="between"><span class="kick">${L('From your coach','من مدربك')}</span>
+      ${fresh?`<span class="badge pr">${L('new','جديد')}</span>`:''}</div>
+    <p style="margin-top:8px;line-height:1.55;white-space:pre-wrap">${esc(nt.text)}</p>
+    <div class="between" style="margin-top:10px">
+      <span class="tiny faint">Mostafa Mahmoud${when?' · '+when:''}</span>
+      ${fresh?`<button class="btn sm ghost" data-act="notedismiss">${L('Got it','تم')}</button>`:''}
+    </div></div>`;
+}
 function vToday(){
   const st=window.STORE.subState();
   if(!S.profile||!S.plan) return emptyPlan();
@@ -1998,6 +2030,7 @@ function vToday(){
       <span class="chip" data-act="tab" data-v="plan">${L('Week plan','خطة الأسبوع')} ›</span>
     </div></div>
   <div class="wrap">
+    ${coachNoteCard()}
     ${S.plan&&S.plan.reviewed===false?`<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
       <div class="between"><div><span class="kick">${L('Draft','مسودة')}</span>
         <h3 class="h3" style="margin-top:2px">${L('Plan waiting for your review','الخطة مستنية مراجعتك')}</h3></div></div>
@@ -2923,7 +2956,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
+window.VIEWS={topbar,tabs,vToday,coachNoteCard,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -3475,6 +3508,7 @@ document.addEventListener('click',ev=>{
     case 'autorelease': s.settings.autoRelease=d.v==='1'; ST.save(); R(); break;
     case 'invitegen': genInvite(); break;
     case 'inviterevoke': revokeInvite(d.code); break;
+    case 'notedismiss': if(S().note) { S().noteSeen=S().note.at||new Date().toISOString(); ST.save(); R(); } break;
     /* ---- food log ---- */
     case 'foodadd': window.__foodq=''; window.__foodEditId=null; openSheet(L('Add food','ضيف أكل'),V.vFoodPick()); break;
     case 'foodpick': openSheet(L('Grams','الجرامات'),V.vFoodEntry(d.id)); break;
