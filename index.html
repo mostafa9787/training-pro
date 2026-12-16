@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261215-235833-94752b24";</script>
+<script>window.BUILD="20261216-005329-fce33e04";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -527,6 +527,7 @@ const FOODS=[
  {id:'ghee',en:'Ghee',ar:'سمنة',role:'fat',k:900,p:0,c:0,f:100,price:200,prep:'easy'},
  {id:'tahini',en:'Tahini',ar:'طحينة',role:'fat',k:595,p:17,c:21,f:54,price:250,prep:'easy'},
  {id:'peanut',en:'Peanuts',ar:'فول سوداني',role:'fat',k:567,p:26,c:16,f:49,price:180,prep:'easy'},
+ {id:'peanutbutter',en:'Peanut butter',ar:'زبدة فول سوداني',role:'fat',k:588,p:25,c:20,f:50,price:760,prep:'easy'},
  {id:'tomato',en:'Tomato',ar:'طماطم',role:'veg',k:18,p:0.9,c:3.9,f:0.2,price:14,prep:'easy'},
  {id:'cucumber',en:'Cucumber',ar:'خيار',role:'veg',k:15,p:0.7,c:3.6,f:0.1,price:15,prep:'easy'},
  {id:'onion',en:'Onion',ar:'بصل',role:'veg',k:40,p:1.1,c:9,f:0.1,price:20,prep:'easy'},
@@ -895,8 +896,10 @@ function nutrition(profile){
 /* ---- Egyptian day plan, cheapest that still hits the targets ---- */
 const BUDGET_MONTH=3500;
 const EGY={
- breakfast:{en:'Breakfast',ar:'فطار',p:['foul','egg','cottage','whitecheese','beans','liver'],c:['baladi','fino','oats','potato','sweetpotato'],f:['tahini','oil','peanut'],v:['tomato','cucumber','onion']},
- lunch:{en:'Lunch',ar:'غدا',p:['chicken','thigh','tilapia','sardine','lentils','beans','beef','minced','breast','chickpeas'],c:['rice','pasta','potato','bulgur','baladi'],f:['oil','ghee'],v:['salad','okra','greenbeans','zucchini','eggplant']},
+ /* Egyptian breakfast only: ful, eggs, white cheese, qareesh, yoghurt, oats, baladi.
+    White beans and liver are lunch and dinner dishes and never appear here. */
+ breakfast:{en:'Breakfast',ar:'فطار',p:['foul','egg','cottage','whitecheese','yogurt'],c:['baladi','oats'],f:['tahini','oliveoil','peanut','peanutbutter'],fr:['banana','orange','dates','apple'],milk:true,v:['tomato','cucumber','onion']},
+ lunch:{en:'Lunch',ar:'غدا',p:['chicken','thigh','tilapia','sardine','lentils','beans','beef','minced','breast','chickpeas','liver'],c:['rice','pasta','potato','bulgur','baladi','sweetpotato'],f:['oil','ghee'],v:['salad','okra','greenbeans','zucchini','eggplant']},
  dinner:{en:'Dinner',ar:'عشا',p:['cottage','egg','tuna','yogurt','whitecheese','lentils','chickpeas'],c:['baladi','potato','rice','pasta'],f:['oliveoil','tahini','oil'],v:['cucumber','tomato','salad']},
  snack:{en:'Snack',ar:'سناك',p:['milk','yogurt','egg','tuna','cottage'],c:['banana','orange','dates','apple','fino'],f:['peanut','tahini'],v:[]}
 };
@@ -923,12 +926,12 @@ const PORT={
   rice:[60,150], pasta:[60,150], baladi:[50,150], fino:[50,120], oats:[50,100],
   potato:[150,300], sweetpotato:[150,300], bulgur:[60,130], flour:[60,120],
   banana:[100,200], dates:[30,60], orange:[150,250], apple:[120,200],
-  oil:[5,15], oliveoil:[5,15], ghee:[5,15], tahini:[15,35], peanut:[15,35],
+  oil:[5,15], oliveoil:[5,15], ghee:[5,15], tahini:[15,35], peanut:[15,35], peanutbutter:[15,15],
   tomato:[100,200], cucumber:[100,200], onion:[50,100], okra:[150,250], greenbeans:[150,250],
   zucchini:[150,250], salad:[100,200], eggplant:[150,250]
 };
 /* how much of one food the whole day may hold */
-const DAYMAX={oil:30,oliveoil:15,ghee:15,tahini:35,peanut:35,baladi:150,fino:120};
+const DAYMAX={oil:30,oliveoil:15,ghee:15,tahini:35,peanut:35,peanutbutter:15,baladi:150,fino:120};
 const LIM=f=>PORT[f.id]||[0,400];
 const clampG=(f,g)=>Math.max(LIM(f)[0],Math.min(LIM(f)[1],g));
 const MAXSHARE=0.34;   // no single food carries more than this share of the day's protein
@@ -965,6 +968,15 @@ function egyptDay(nut,profile,seed){
   const meals=[]; const catUse={}, foodUse={};
   const r5=(v,step)=>Math.max(0,Math.round(v/step)*step);
   const vegPick=(tpl,i)=>tpl.v.map(food).filter(Boolean)[(sd+i)%Math.max(1,tpl.v.length)];
+  /* one piece of fruit and a glass of milk at breakfast: rotated, fixed portion, taken off the meal's targets */
+  const FRUIT_G={banana:120,orange:200,dates:40,apple:150};
+  const extrasFor=(tpl,i)=>{
+    const out=[];
+    if(tpl.fr){ const fl=tpl.fr.map(food).filter(Boolean);
+      if(fl.length){ const fx=fl[(sd+i)%fl.length]; out.push({f:fx,g:FRUIT_G[fx.id]||100}); } }
+    if(tpl.milk){ const mf=food('milk'); if(mf) out.push({f:mf,g:250}); }
+    return out;
+  };
 
   // per meal: rotate the protein and the carb across the week, then solve grams inside the portion limits
   const solveMeal=(slot,mealP,mealK,mealF,i)=>{
@@ -981,10 +993,16 @@ function egyptDay(nut,profile,seed){
     const cPool=cRank.slice(0,3).map(x=>x.f);
     const cCands=cPool.concat(cRank.slice(3,5).map(x=>x.f));
     const fAll=tpl.f.map(food).filter(Boolean);
-    const fCands=fAll.map(f=>({f,s:px(f)/f.f})).sort((a,b)=>a.s-b.s).slice(0,2).map(x=>x.f).concat([null]);
+    const fRank=fAll.map(f=>({f,s:px(f)/f.f})).sort((a,b)=>a.s-b.s).map(x=>x.f);
+    const fCands=(slot==='breakfast'&&fRank.length)
+      ? [fRank[(sd+i)%fRank.length]]
+      : fRank.slice(0,2).concat([null]);
     const vf=vegPick(tpl,i);
     const vegG=vf?150:0;
-    const vegK=vf?vf.k*vegG/100:0, vegP=vf?vf.p*vegG/100:0, vegF=vf?vf.f*vegG/100:0;
+    const extras=extrasFor(tpl,i);
+    const exK=extras.reduce((a,x)=>a+x.f.k*x.g/100,0), exP=extras.reduce((a,x)=>a+x.f.p*x.g/100,0),
+          exF=extras.reduce((a,x)=>a+x.f.f*x.g/100,0);
+    const vegK=(vf?vf.k*vegG/100:0)+exK, vegP=(vf?vf.p*vegG/100:0)+exP, vegF=(vf?vf.f*vegG/100:0)+exF;
 
     let best=null;
     cCands.forEach(cf=>{
@@ -1013,6 +1031,7 @@ function egyptDay(nut,profile,seed){
         if(cg>0) items.push({f:cf,g:cg});
         if(fg>0&&ff) items.push({f:ff,g:fg});
         if(vf) items.push({f:vf,g:vegG});
+        extras.forEach(x=>items.push({f:x.f,g:x.g}));
         const k=items.reduce((a,x)=>a+x.f.k*x.g/100,0);
         const p=items.reduce((a,x)=>a+x.f.p*x.g/100,0);
         const fa=items.reduce((a,x)=>a+x.f.f*x.g/100,0);
@@ -1065,6 +1084,8 @@ function egyptDay(nut,profile,seed){
     return out;
   };
   const setG=(m,it,g)=>{ it.g=g; if(g<=0) m.items=m.items.filter(x=>x!==it); };
+  /* fruit is a fixed piece, not a calorie dial: adjust bread/rice/oats first */
+  const FRUITS=new Set(['banana','orange','dates','apple']);
 
   // 1. no single food carries the day's protein on its own
   for(let pass=0;pass<2;pass++){
@@ -1100,7 +1121,7 @@ function egyptDay(nut,profile,seed){
       if(ex) ex.g=Math.min(LIM(lean)[1],ex.g+g);
       else {
         if(host.items.length>=4){
-          const ci=host.items.find(it=>it.f.role==='carb');
+          const ci=host.items.find(it=>it.f.role==='carb'&&!FRUITS.has(it.f.id))||host.items.find(it=>it.f.role==='carb');
           if(ci) setG(host,ci,Math.max(0,r5(ci.g-g*lean.k/ci.f.k,25)));
         }
         host.items.push({f:lean,g});
@@ -1139,9 +1160,11 @@ function egyptDay(nut,profile,seed){
     const diff=nut.kcal-t.k;
     if(Math.abs(diff)<=35) break;
     const carbs=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role==='carb') carbs.push({m,it}); }));
-    if(carbs.length){
-      const per=diff/carbs.length;
-      carbs.forEach(({m,it})=>{
+    const adj=carbs.filter(x=>!FRUITS.has(x.it.f.id));
+    const dial=adj.length?adj:carbs;
+    if(dial.length){
+      const per=diff/dial.length;
+      dial.forEach(({m,it})=>{
         const want=r5(it.g+per/(it.f.k/100),25);
         const g=Math.max(LIM(it.f)[0],Math.min(LIM(it.f)[1],want));
         if(g!==it.g) setG(m,it,g);
@@ -1158,7 +1181,8 @@ function egyptDay(nut,profile,seed){
     for(const [role,floorK,step] of groups){
       let left=sum().k-nut.kcal;
       if(left<=40) break;
-      const its=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role===role) its.push({m,it}); }));
+      let its=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role===role) its.push({m,it}); }));
+      if(role==='carb'){ const nf=its.filter(x=>!FRUITS.has(x.it.f.id)); if(nf.length) its=nf; }
       if(!its.length) continue;
       const per=left/its.length;
       its.forEach(({m,it})=>{
@@ -1213,7 +1237,8 @@ function egyptDay(nut,profile,seed){
     const t2=sum();
     const gap=nut.kcal-t2.k;
     if(Math.abs(gap)>25){
-      const carbs=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role==='carb') carbs.push({m,it}); }));
+      let carbs=[]; meals.forEach(m=>m.items.forEach(it=>{ if(it.f.role==='carb') carbs.push({m,it}); }));
+      const noFruit=carbs.filter(x=>!FRUITS.has(x.it.f.id)); if(noFruit.length) carbs=noFruit;
       if(carbs.length){
         const per=gap/carbs.length;
         carbs.forEach(({m,it})=>{
