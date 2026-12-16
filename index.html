@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261216-152257-e42ac372";</script>
+<script>window.BUILD="20261216-153727-0d180cb5";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1679,12 +1679,23 @@ const Sync={
     try{ await this.rest('food_logs?id=eq.'+encodeURIComponent(id),{method:'DELETE'}); }catch(e){}
   },
   /* ---------- web push for coach notes ---------- */
+  /* the installed Android app is a WebView: it can never receive a web push, so it is
+     never offered the permission either. Chrome and an installed PWA can. */
+  isWebView(){
+    try{
+      const ua=navigator.userAgent||'';
+      if(/;\s*wv[);]/.test(ua)) return true;                 // Android WebView
+      if(/Version\/\d+(\.\d+)*\s+Mobile.*Safari/.test(ua)) return false; // iOS Safari
+      return false;
+    }catch(e){ return false; }
+  },
   pushState(){
     const ok=('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
-    if(!ok) return {supported:false, permission:'unsupported', on:!!S.pushOn};
+    if(!ok||this.isWebView()) return {supported:false, permission:'unsupported', on:!!S.pushOn};
     return {supported:true, permission:Notification.permission, on:!!S.pushOn};
   },
   async enablePush(){
+    if(this.isWebView()) throw new Error('unsupported');
     if(!this.pushState().supported) throw new Error('unsupported');
     const perm=await Notification.requestPermission();
     if(perm!=='granted') throw new Error('denied');
