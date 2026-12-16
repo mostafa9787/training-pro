@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261216-011001-dd631d6f";</script>
+<script>window.BUILD="20261216-011628-9014d6fc";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2756,24 +2756,37 @@ function vCoachLogs(d){
     k:Number(x.kcal)||0,p:Number(x.protein)||0,c:Number(x.carbs)||0,f:Number(x.fat)||0,
     cost:Number(x.cost)||0,src:x.source||'table'}));
   const days={}; rows.forEach(r=>{ (days[r.date]=days[r.date]||[]).push(r); });
-  const dates=Object.keys(days).sort().reverse().slice(0,7);
   const prof=d.profile||{}; let nut=null;
   try{ nut=prof&&prof.sex?window.ENG.nutrition(prof):null; }catch(e){ nut=null; }
-  if(!dates.length) return `<div class="sec"><h2>${L('Food log','سجل الأكل')}</h2></div>
-    <p class="note">${L('Nothing logged yet.','لسه مسجلش أكل.')}</p>`;
+  /* the week is a calendar week, not only the days he happened to log: a blank
+     day is the adherence signal, so it has to be visible */
+  const pad=v=>String(v).padStart(2,'0');
+  const dayStr=dt=>dt.getFullYear()+'-'+pad(dt.getMonth()+1)+'-'+pad(dt.getDate());
+  const today=dayStr(new Date());
+  const week=[]; for(let i=0;i<7;i++){ const dt=new Date(); dt.setDate(dt.getDate()-i); week.push(dayStr(dt)); }
+  const hoursLeft=Math.max(0,24-new Date().getHours());
   return `<div class="sec"><h2>${L('Food log','سجل الأكل')}</h2>
-      <span class="tiny faint">${L('Last 7 logged days','آخر ٧ أيام مسجلة')}</span></div>
-    ${dates.map(dt=>{
-      const list=days[dt], t=logTotals(list);
-      const off=nut?Math.round((t.k-nut.kcal)/nut.kcal*100):null;
-      const tag=off==null?'':(Math.abs(off)<=10?`<span class="badge pr">${L('on target','على الهدف')}</span>`
-        :`<span class="badge" style="color:var(--warn)">${off>0?'+':''}${off}%</span>`);
-      return `<div class="card" style="margin-bottom:8px">
+      <span class="tiny faint">${L('Last 7 days','آخر ٧ أيام')}</span></div>
+    ${week.map(dt=>{
+      const list=days[dt]||[], t=logTotals(list);
+      const isToday=dt===today;
+      const empty=!list.length;
+      let tag='';
+      if(empty) tag=`<span class="badge" style="color:${isToday?'var(--ink3)':'var(--warn)'}">${isToday?L('nothing yet today','لسه مفيش حاجة النهارده'):L('nothing logged','مفيش تسجيل')}</span>`;
+      else if(isToday) tag=`<span class="badge">${L('in progress','جاري')}</span>`;
+      else if(nut){ const off=Math.round((t.k-nut.kcal)/nut.kcal*100);
+        tag=Math.abs(off)<=10?`<span class="badge pr">${L('on target','على الهدف')}</span>`
+          :`<span class="badge" style="color:var(--warn)">${off>0?'+':''}${off}%</span>`; }
+      return `<div class="card" style="margin-bottom:8px${empty&&!isToday?';border-color:color-mix(in srgb,var(--warn) 40%,transparent)':''}">
         <div class="between"><b>${dt}</b>${tag}</div>
-        <div class="tiny faint" style="margin-top:4px">${Math.round(t.k)} kcal${nut?` / ${nut.kcal}`:''} · ${Math.round(t.p)}P ${Math.round(t.c)}C ${Math.round(t.f)}F · ${Math.round(t.cost)}ج</div>
-        <div style="margin-top:6px">${list.slice(0,12).map(x=>`<div class="kv" style="padding:3px 0">
-          <span class="small">${esc(x.name)}${x.src==='manual'?` <span class="badge">${L('typed','مكتوب')}</span>`:''}</span>
-          <span class="num tiny">${Math.round(x.g)} g · ${Math.round(x.k)} kcal</span></div>`).join('')}</div>
+        ${empty
+          ? `<div class="tiny faint" style="margin-top:4px">${isToday
+              ? L(`Nothing logged yet. ${hoursLeft} h left in the day.`,`لسه مفيش تسجيل. فاضل ${hoursLeft} ساعة في اليوم.`)
+              : L('No food logged this day.','مفيش أكل متسجل اليوم ده.')}</div>`
+          : `<div class="tiny faint" style="margin-top:4px">${Math.round(t.k)} kcal${nut?` / ${nut.kcal}`:''} · ${Math.round(t.p)}P ${Math.round(t.c)}C ${Math.round(t.f)}F · ${Math.round(t.cost)}ج${isToday?` · ${hoursLeft} ${L('h left','ساعة فاضلة')}`:''}</div>
+             <div style="margin-top:6px">${list.slice(0,12).map(x=>`<div class="kv" style="padding:3px 0">
+               <span class="small">${esc(x.name)}${x.src==='manual'?` <span class="badge">${L('typed','مكتوب')}</span>`:''}</span>
+               <span class="num tiny">${Math.round(x.g)} g · ${Math.round(x.k)} kcal</span></div>`).join('')}</div>`}
       </div>`;
     }).join('')}`;
 }
