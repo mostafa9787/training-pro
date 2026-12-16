@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261216-011628-9014d6fc";</script>
+<script>window.BUILD="20261216-012357-ea4416d6";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1456,7 +1456,7 @@ function applyFoodRows(rows){
     const f={id:r.id,en:r.en||r.id,ar:r.ar||r.en||r.id,role:r.role||'carb',
       k:Number(r.k)||0,p:Number(r.p)||0,c:Number(r.c)||0,f:Number(r.f)||0,price:Number(r.price)||0,
       approx:!!r.approx,slots:Array.isArray(r.slots)?r.slots:[],prep:'easy'};
-    if(r.portion&&r.portion.g) f.portion=r.portion;
+    if(r.portion_g) f.portion={label:'portion',g:Number(r.portion_g)};
     byId[r.id]=Object.assign({},byId[r.id]||{},f);
   });
   const list=Object.values(byId);
@@ -1690,6 +1690,7 @@ const Sync={
   },
   async saveFood(row){
     const body=Object.assign({updated_at:new Date().toISOString()},row);
+    if(body.portion){ body.portion_g=body.portion.g||null; delete body.portion; }
     await this.rest('foods',{method:'POST',body:JSON.stringify([body])});
     await this.loadFoods();
   },
