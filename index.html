@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261216-151700-4d2ff072";</script>
+<script>window.BUILD="20261216-152257-e42ac372";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -564,8 +564,9 @@ const BENEFITS=[
  ['كل تمرين بصورته وشرحه، وسجل بكل أرقامك القياسية','Every exercise with its picture and explanation, and a log of all your standard numbers']
 ];
 const PAY={instapay:'01070958508',vodafone:'01070958508',wa:'201157766126'};
+const VAPID='BOVVcttF9XqDdHxkmSD_bK5Gwa8zk-ZbRvDu462wbFiJTdFq6GM7xAcw4r1f1qo93tSw8ikNbvoZQljxWk9ir3k';
 const FOODS_BASE=FOODS.map(f=>Object.assign({},f));
-window.DATA={MUSCLES,EQUIP,LIB,byId,FOODS,FOODS_BASE,ALIAS,RETIRED,PLANS,BENEFITS,PAY};
+window.DATA={MUSCLES,EQUIP,LIB,byId,FOODS,FOODS_BASE,ALIAS,RETIRED,PLANS,BENEFITS,PAY,VAPID};
 })();
 
 /* ============ Body map: anatomy figures + tappable muscle regions ============ */
@@ -1406,7 +1407,7 @@ const hasCloud=!!(CFG.url&&CFG.anonKey);
 
 const blank=()=>({
   v:2, startedAt:new Date().toISOString(),
-  profile:null, plan:null, sessions:[], bw:[], draft:null, log:[], foodRows:null, note:null, noteSeen:'',
+  profile:null, plan:null, sessions:[], bw:[], draft:null, log:[], foodRows:null, note:null, noteSeen:'', pushOn:false,
   settings:{theme:'dark',lang:'en',bar:20,plates:[25,20,15,10,5,2.5,1.25],rest:120,unit:'kg',autoRelease:false},
   auth:null, sub:null, sync:{at:null,state:'off',msg:''},
   prices:{}, pricesAt:'2026-12'
@@ -1676,6 +1677,47 @@ const Sync={
   async logDelete(id){
     S.log=(S.log||[]).filter(x=>x.id!==id); save();
     try{ await this.rest('food_logs?id=eq.'+encodeURIComponent(id),{method:'DELETE'}); }catch(e){}
+  },
+  /* ---------- web push for coach notes ---------- */
+  pushState(){
+    const ok=('serviceWorker' in navigator)&&('PushManager' in window)&&('Notification' in window);
+    if(!ok) return {supported:false, permission:'unsupported', on:!!S.pushOn};
+    return {supported:true, permission:Notification.permission, on:!!S.pushOn};
+  },
+  async enablePush(){
+    if(!this.pushState().supported) throw new Error('unsupported');
+    const perm=await Notification.requestPermission();
+    if(perm!=='granted') throw new Error('denied');
+    const reg=await navigator.serviceWorker.ready;
+    let sub=await reg.pushManager.getSubscription();
+    if(!sub){
+      const key=(window.DATA&&window.DATA.VAPID)||'';
+      const raw=atob(key.replace(/-/g,'+').replace(/_/g,'/'));
+      const arr=new Uint8Array(raw.length);
+      for(let i=0;i<raw.length;i++) arr[i]=raw.charCodeAt(i);
+      sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:arr});
+    }
+    const j=sub.toJSON();
+    await this.rest('push_subs',{method:'POST',body:JSON.stringify([{user_id:S.auth.user.id,
+      endpoint:j.endpoint,p256dh:j.keys.p256dh,auth:j.keys.auth,ua:(navigator.userAgent||'').slice(0,120)}])});
+    S.pushOn=true; save(); return true;
+  },
+  async disablePush(){
+    try{
+      const reg=await navigator.serviceWorker.ready;
+      const sub=await reg.pushManager.getSubscription();
+      if(sub){ const j=sub.toJSON(); await sub.unsubscribe();
+        try{ await this.rest('push_subs?endpoint=eq.'+encodeURIComponent(j.endpoint),{method:'DELETE'}); }catch(e){} }
+    }catch(e){}
+    S.pushOn=false; save(); return true;
+  },
+  /* the coach's app asks the function to send one neutral push to one client */
+  async notifyNote(uid){
+    const r=await fetch(CFG.url+'/functions/v1/note-push',{method:'POST',
+      headers:{'Content-Type':'application/json',apikey:CFG.anonKey,Authorization:'Bearer '+S.auth.access_token},
+      body:JSON.stringify({user_id:uid,title:'A note from your coach',body:'Open the app to read it.'})});
+    if(!r.ok) throw new Error('push_failed_'+r.status);
+    return r.json().catch(()=>({}));
   },
   /* the client's own note from his coach: read only, the admin is the only writer */
   async loadMyNote(){
@@ -1985,6 +2027,16 @@ function coachNoteCard(){
       ${fresh?`<button class="btn sm ghost" data-act="notedismiss">${L('Got it','تم')}</button>`:''}
     </div></div>`;
 }
+/* offered at a moment that makes sense: after they already use the app, never on first launch */
+function pushCard(){
+  const st=window.STORE.Sync.pushState();
+  if(!st.supported||st.on||st.permission==='granted') return '';
+  if(st.permission==='denied') return '';
+  return `<div class="card" style="margin-bottom:10px">
+    <div class="between"><b style="font-size:13px">${L('Get a ping when your coach writes you a note','خد تنبيه لما مدربك يكتبلك ملاحظة')}</b></div>
+    <p class="note" style="margin-top:6px">${L('One short alert. No ads, nothing private on the lock screen.','تنبيه قصير. مفيش إعلانات ولا حاجة خاصة على شاشة القفل.')}</p>
+    <button class="btn sm" style="margin-top:8px" data-act="pushon">${L('Turn on alerts','شغّل التنبيهات')}</button></div>`;
+}
 function vToday(){
   const st=window.STORE.subState();
   if(!S.profile||!S.plan) return emptyPlan();
@@ -2031,6 +2083,7 @@ function vToday(){
     </div></div>
   <div class="wrap">
     ${coachNoteCard()}
+    ${pushCard()}
     ${S.plan&&S.plan.reviewed===false?`<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
       <div class="between"><div><span class="kick">${L('Draft','مسودة')}</span>
         <h3 class="h3" style="margin-top:2px">${L('Plan waiting for your review','الخطة مستنية مراجعتك')}</h3></div></div>
@@ -2956,7 +3009,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,coachNoteCard,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
+window.VIEWS={topbar,tabs,vToday,coachNoteCard,pushCard,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -3474,8 +3527,19 @@ document.addEventListener('click',ev=>{
     }
     case 'coachsave': {
       const el=document.getElementById('coachnote');
-      ST.Sync.saveCoachNote(d.uid,el?el.value:'').then(()=>toast(L('Note saved','الملاحظة اتحفظت')))
-        .catch(()=>toast(L('Could not save the note','مش قادر أحفظ الملاحظة')));
+      const text=el?el.value:'';
+      const before=((coachData&&coachData.note)||'').trim();
+      const changed=text.trim()!==before;
+      ST.Sync.saveCoachNote(d.uid,text).then(async()=>{
+        if(coachData) coachData.note=text;
+        if(!changed){ toast(L('Note saved','الملاحظة اتحفظت')); return; }
+        // one alert per saved change, and only when the words actually changed
+        try{
+          const r=await ST.Sync.notifyNote(d.uid);
+          toast(r&&r.sent?L('Note saved · alert sent','الملاحظة اتحفظت · التنبيه اتبعت')
+            :L('Note saved. He has no alerts on, so he sees it next time he opens the app.','الملاحظة اتحفظت. التنبيهات مقفولة عنده، فهيشوفها أول ما يفتح التطبيق.'));
+        }catch(e){ toast(L('Note saved. The alert did not send.','الملاحظة اتحفظت. التنبيه مابعتش.')); }
+      }).catch(()=>toast(L('Could not save the note','مش قادر أحفظ الملاحظة')));
       break;
     }
     case 'adminsave': saveAdmin(d.uid); break;
@@ -3508,6 +3572,12 @@ document.addEventListener('click',ev=>{
     case 'autorelease': s.settings.autoRelease=d.v==='1'; ST.save(); R(); break;
     case 'invitegen': genInvite(); break;
     case 'inviterevoke': revokeInvite(d.code); break;
+    case 'pushon': ST.Sync.enablePush().then(()=>{R();toast(L('Alerts on','التنبيهات شغالة'));})
+        .catch(e=>{ const m=String(e&&e.message||e);
+          toast(m==='denied'?L('Alerts are off in this phone\'s settings','التنبيهات مقفولة في إعدادات الموبايل')
+            :L('This device cannot take alerts. Notes still show on Today.','الجهاز ده مش بياخد تنبيهات. الملاحظات هتظهر في النهاردة.')); R(); });
+      break;
+    case 'pushoff': ST.Sync.disablePush().then(()=>{R();toast(L('Alerts off','التنبيهات اتقفلت'));}); break;
     case 'notedismiss': if(S().note) { S().noteSeen=S().note.at||new Date().toISOString(); ST.save(); R(); } break;
     /* ---- food log ---- */
     case 'foodadd': window.__foodq=''; window.__foodEditId=null; openSheet(L('Add food','ضيف أكل'),V.vFoodPick()); break;
