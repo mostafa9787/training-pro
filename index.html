@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261219-125529-b3451872";</script>
+<script>window.BUILD="20261219-130213-a80ba14c";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2941,12 +2941,12 @@ function vCoachLogs(d){
 }
 function vCoach(d){
   d=d||{};
-  const p=d.profile||{}, plan=p.plan||null, ses=d.sessions||[], bw=d.bw||[];
+  const p=d.profile||{}, rx=d.rx||null, plan=(rx&&rx.days&&rx.days.length)?rx:(p.plan||null), ses=d.sessions||[], bw=d.bw||[];
   const now=Date.now();
   const wk=ses.filter(x=>now-new Date(x.date).getTime()<7*864e5).length;
   const wk2=ses.filter(x=>{const t=now-new Date(x.date).getTime();return t>=7*864e5&&t<14*864e5;}).length;
   const totalSets=ses.reduce((a,x)=>a+((x.sets||[]).length),0);
-  const vol=ses.reduce((a,x)=>a+(x.sets||[]).reduce((b,st)=>b+((st.kg||0)*(st.reps||0)),0),0);
+  const vol=ses.reduce((a,x)=>a+(x.sets||[]).reduce((b,st)=>b+((st.w!=null?st.w:st.kg||0)*((st.r!=null?st.r:st.reps)||0)),0),0);
   const lastBw=bw[0], firstBw=bw[bw.length-1];
   const delta=(lastBw&&firstBw&&bw.length>1)?(lastBw.kg-firstBw.kg):null;
   const goal=window.ENG&&p?null:null;
@@ -2978,7 +2978,7 @@ function vCoach(d){
     ${ses.length?ses.slice(0,12).map(x=>`<div class="card" style="margin-bottom:8px">
       <div class="between"><b>${esc(x.name||'Session')}</b><span class="tiny faint">${(x.date||'').slice(0,10)}</span></div>
       <div style="margin-top:6px">${(x.sets||[]).map(st=>`<div class="kv" style="padding:3px 0"><span>${esc(exName?exName(st.ex||st.exId||''):(st.ex||st.exId||''))}</span>
-        <span class="num">${st.kg||0} kg × ${st.reps||0}${st.rpe?' @'+st.rpe:''}</span></div>`).join('')||'<span class="tiny faint">—</span>'}</div></div>`).join(''):`<p class="note">${L('No sessions logged yet.','مفيش حصص مسجلة.')}</p>`}
+        <span class="num">${(st.w!=null?st.w:st.kg||0)} kg × ${(st.r!=null?st.r:st.reps)||0}${st.rpe?' @'+st.rpe:''}</span></div>`).join('')||'<span class="tiny faint">—</span>'}</div></div>`).join(''):`<p class="note">${L('No sessions logged yet.','مفيش حصص مسجلة.')}</p>`}
     ${vCoachLogs(d)}
     <div class="sec"><h2>${L('Payments','المدفوعات')}</h2></div>
     ${(d.payments||[]).length?`<div class="card">${d.payments.map(p=>`<div class="kv"><span>${esc(p.plan_name||'')} · ${esc(p.method||'')}</span>
@@ -2998,7 +2998,7 @@ function vRxEditor(d){
     <div class="bname">${L('Prescribe a plan','اكتب خطة')}<small>${esc(d.email||'')}</small></div>
     <div class="spacer"></div><button class="iconbtn" data-act="rxsave">💾</button></div></div>
   <div class="wrap" style="padding-top:14px">
-    <p class="note">${L('This replaces the generated plan for this client only. Every set can carry the load you want him to lift; leave it empty and the app asks him.','ده بيستبدل الخطة المولّدة للعميل ده بس. كل مجموعة تقدر تحط الوزن اللي عايزه يرفعه؛ لو سبتها فاضية التطبيق هيسأله.')}</p>
+    <p class="note">${L('This replaces the generated plan for this client only. Sets and reps are the targets you want him to hit. A weight you type here is only a starting hint for him to confirm.','ده بيستبدل الخطة المولّدة للعميل ده بس. المجموعات والتكرارات هي اللي عايزه يوصلها. أي وزن تكتبه هنا مجرد اقتراح يبدأ بيه.')}</p>
     <div class="row" style="gap:8px;margin:10px 0">
       <button class="btn sm ghost" data-act="rxpreset">${L('Load his client program','حمّل برنامج العميل')}</button>
       <button class="btn sm" data-act="rxsave">${L('Save the plan','احفظ الخطة')}</button>
@@ -3977,7 +3977,9 @@ function openRecordPay(uid){
 async function openCoach(uid){
   toast(L('Loading','بيحمّل'));
   try{
-    const d=await ST.Sync.coachClient(uid); d.uid=uid; coachData=d;
+    const d=await ST.Sync.coachClient(uid); d.uid=uid;
+    try{ d.rx=await ST.Sync.coachRx(uid); }catch(e){}
+    coachData=d;
     if(!d.sub) coachData.sub=(adminRows||[]).find(x=>x.user_id===uid)||null;
     route='coach'; window.scrollTo(0,0); render();
   }catch(e){
