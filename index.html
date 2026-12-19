@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261219-125436-78a82f9e";</script>
+<script>window.BUILD="20261219-125529-b3451872";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -3516,34 +3516,29 @@ function saveRx(){
 }
 /* his client's program, exactly as he wrote it, with the weights he prescribed */
 function presetRx(){
+  /* sets and reps are his targets. The bracketed kg numbers are on hold until he
+     confirms what they mean, so they are not attached to the plan. */
   const d=(name,items)=>({name:name,rest:false,items:items});
-  const ex=(id,sets,reps,load,unit,repsTo)=>({id:id,sets:sets,reps:reps,repsTo:repsTo||null,unit:unit||'reps',load:(load||[]).map(([w,r])=>({w:w,reps:r}))});
+  const ex=(id,sets,reps,repsTo,unit)=>({id:id,sets:sets,reps:reps,repsTo:repsTo||null,unit:unit||'reps',load:[]});
   return {days:[
     d('Chest + Triceps',[
-      ex('bench',4,6,[[30,10],[32.5,5]],'reps',8),
-      ex('incdb',3,8,[[25,10],[30,8],[35,6]],'reps',12),
-      ex('chestpress',3,10,[[60,10],[80,10],[90,10]],'reps',12),
-      ex('cablefly',2,12,[[35,10]],'reps',15),
-      ex('ropepd',3,10,[[35,10]],'reps',12),
-      ex('ohtri',3,12,[[30,8]],'reps',15),
-      ex('plank',3,40,null,'sec'),
-      ex('revcrunch',3,15)
+      ex('bench',4,6,8), ex('incdb',3,8,12), ex('chestpress',3,10,12), ex('cablefly',2,12,15),
+      ex('ropepd',3,10,12), ex('ohtri',3,12,15), ex('plank',3,40,null,'sec'), ex('revcrunch',3,15)
     ]),
     d('Back + Biceps + Traps',[
-      ex('pullup',3,6,null,'reps',10), ex('latpd',3,10,null,'reps',12), ex('chestsuprow',3,8,null,'reps',12),
-      ex('cabrow',2,10,null,'reps',12), ex('facepull',3,15), ex('ezcurl',3,8,null,'reps',12),
-      ex('hammer',3,10,null,'reps',12), ex('dbshrug',3,12,null,'reps',15), ex('deadhg',2,30,null,'sec')
+      ex('pullup',3,6,10), ex('latpd',3,10,12), ex('chestsuprow',3,8,12), ex('cabrow',2,10,12),
+      ex('facepull',3,15), ex('ezcurl',3,8,12), ex('hammer',3,10,12), ex('dbshrug',3,12,15),
+      ex('deadhg',2,30,null,'sec')
     ]),
     {name:'Rest',rest:true,items:[]},
     d('Legs + Shoulders',[
-      ex('squat',4,8,null,'reps',10), ex('rdl',3,8,null,'reps',10), ex('legpress',3,10,null,'reps',12),
-      ex('legcurl',3,12), ex('legext',2,12,null,'reps',15), ex('stcalf',3,15),
-      ex('dbpress',3,8,null,'reps',10), ex('lat',4,12,null,'reps',15), ex('revpecdeck',3,12,null,'reps',15)
+      ex('squat',4,8,10), ex('rdl',3,8,10), ex('legpress',3,10,12), ex('legcurl',3,12),
+      ex('legext',2,12,15), ex('stcalf',3,15), ex('dbpress',3,8,10), ex('lat',4,12,15), ex('revpecdeck',3,12,15)
     ]),
     {name:'Rest',rest:true,items:[]},
     d('Upper Body + Core',[
-      ex('incmach',3,10,null,'reps',12), ex('neutralpd',3,10,null,'reps',12), ex('cablat',3,12,null,'reps',15),
-      ex('cabcurl',2,12), ex('ropeext',2,12), ex('pushup',3,0), ex('dips',2,8,null,'reps',12),
+      ex('incmach',3,10,12), ex('neutralpd',3,10,12), ex('cablat',3,12,15), ex('cabcurl',2,12),
+      ex('ropeext',2,12), ex('pushup',3,0), ex('dips',2,8,12),
       ex('hanging',3,12), ex('sideplank',3,30,null,'sec'), ex('deadbug',2,12)
     ]),
     {name:'Rest',rest:true,items:[]}
