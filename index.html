@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261216-153727-0d180cb5";</script>
+<script>window.BUILD="20261219-125025-574b65af";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -464,7 +464,14 @@ const ROWS=[
 ['deadbug','Dead Bug','ديد باج','abs','bodyweight','crunch','mat','side',0],
 ['abwheel','Ab Wheel Rollout','عجلة بطن','abs','bodyweight','plank','mat','iso',0],
 ['bandrow','Band Row','تجديف أستيك','back','bands','rowbent','band','side',0],
-['bandlat','Band Lateral Raise','تفتيح أستيك','shoulders','bands','lateral','band','front',0]
+['bandlat','Band Lateral Raise','تفتيح أستيك','shoulders','bands','lateral','band','front',0],
+['revcrunch','Reverse Crunch','كرانش عكسي','abs','bodyweight','crunch','mat','side',0],
+['deadhg','Dead Hang','تعليق على العقلة','back','bodyweight','pullup','pullupbar','side',0],
+['revpecdeck','Reverse Pec Deck','بيك ديك خلفي','shoulders','machine','pecdeck','pecdeck','front',5],
+['incmach','Incline Machine Press','بنش مايل جهاز','chest','machine','inclinepress','machine','side',5],
+['neutralpd','Neutral-Grip Lat Pulldown','سحب قبضة محايدة','back','cable','latpull','cable_high','iso',2.5],
+['ropeext','Rope Triceps Extension','ترايسبس حبل فوق الرأس','triceps','cable','ohp','cable_high','iso',2.5],
+['ezcurl','EZ Bar Curl','بايسبس بار متعرج','biceps','barbell','curl','bar','side',2.5]
 ];
 
 /* legacy id aliases so old saved sessions still resolve */
@@ -1407,7 +1414,7 @@ const hasCloud=!!(CFG.url&&CFG.anonKey);
 
 const blank=()=>({
   v:2, startedAt:new Date().toISOString(),
-  profile:null, plan:null, sessions:[], bw:[], draft:null, log:[], foodRows:null, note:null, noteSeen:'', pushOn:false,
+  profile:null, plan:null, rx:null, sessions:[], bw:[], draft:null, log:[], foodRows:null, note:null, noteSeen:'', pushOn:false,
   settings:{theme:'dark',lang:'en',bar:20,plates:[25,20,15,10,5,2.5,1.25],rest:120,unit:'kg',autoRelease:false},
   auth:null, sub:null, sync:{at:null,state:'off',msg:''},
   prices:{}, pricesAt:'2026-12'
@@ -1634,6 +1641,7 @@ const Sync={
       try{ await this.loadFoods(); }catch(e){}
       try{ await this.pullLog(); }catch(e){}
       try{ await this.loadMyNote(); }catch(e){}
+      try{ await this.loadRx(); }catch(e){}
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
       save();
     }catch(e){ S.sync={at:S.sync.at,state:'error',msg:String(e.message||e).slice(0,120)}; save(); }
@@ -1729,6 +1737,27 @@ const Sync={
       body:JSON.stringify({user_id:uid,title:'A note from your coach',body:'Open the app to read it.'})});
     if(!r.ok) throw new Error('push_failed_'+r.status);
     return r.json().catch(()=>({}));
+  },
+  /* ---------- a plan the coach prescribes for one client ---------- */
+  async loadRx(){
+    if(!S.auth) return null;
+    try{
+      const r=await this.rest('prescribed_plans?select=plan,updated_at&user_id=eq.'+S.auth.user.id);
+      const row=(r&&r[0])||null;
+      S.rx=row&&row.plan?{days:row.plan.days||[],at:row.updated_at||'',from:row.plan.from||'coach'}:null;
+      save();
+      return S.rx;
+    }catch(e){ return null; }
+  },
+  async coachRx(uid){
+    const r=await this.rest('prescribed_plans?select=plan,updated_at&user_id=eq.'+uid);
+    const row=(r&&r[0])||null;
+    return row&&row.plan?{days:row.plan.days||[],at:row.updated_at||''}:null;
+  },
+  async saveRx(uid,plan){
+    const now=new Date().toISOString();
+    await this.rest('prescribed_plans',{method:'POST',body:JSON.stringify([{user_id:uid,plan:plan,updated_at:now}])});
+    return now;
   },
   /* the client's own note from his coach: read only, the admin is the only writer */
   async loadMyNote(){
@@ -2003,12 +2032,17 @@ function waFooter(){
 }
 
 /* ---------- Today ---------- */
+/* a plan the coach prescribed for this client wins over the generated one */
+function activePlan(){
+  if(S.rx&&S.rx.days&&S.rx.days.length) return {days:S.rx.days,from:'coach'};
+  return S.plan||null;
+}
 function planDay(idx){
-  const p=S.plan; if(!p||!p.days||!p.days.length) return null;
+  const p=activePlan(); if(!p||!p.days||!p.days.length) return null;
   return p.days[idx%p.days.length];
 }
 function nextDayIdx(){
-  const p=S.plan; if(!p||!p.days.length) return 0;
+  const p=activePlan(); if(!p||!p.days.length) return 0;
   const last=S.sessions[0];
   let i=last?(last.dayIdx+1)%p.days.length:0;
   for(let k=0;k<p.days.length;k++){ const d=planDay(i+k); if(d&&!d.rest) return (i+k)%p.days.length; }
@@ -2085,7 +2119,7 @@ function vToday(){
   return `<div class="hero">
     <span class="kick">${L('Today','النهاردة')} · ${new Date().toLocaleDateString(S.settings.lang==='ar'?'ar-EG':'en-GB',{weekday:'long',day:'numeric',month:'long'})}</span>
     <h1>${esc(dayName(day))}</h1>
-    <p>${L('Day','يوم')} ${idx+1}/${S.plan.days.length} · ${day.items.length} ${L('exercises','تمرين')}
+    <p>${S.rx?`<span class="chip on" style="margin-inline-end:6px">${L('Your coach\'s plan','خطة مدربك')}</span>`:''}${L('Day','يوم')} ${idx+1}/${(activePlan()||{days:[]}).days.length} · ${day.items.length} ${L('exercises','تمرين')}
       ${doneToday.length?` · ${L('already trained today','اتمرنت النهاردة خلاص')}`:''}</p>
     <div class="chips">
       <span class="chip on">🔥 ${str.cur} ${L('day streak','يوم متواصل')}</span>
@@ -2126,7 +2160,24 @@ function emptyPlan(){
 }
 
 /* ---------- Plan ---------- */
+function vPlanRx(){
+  const days=S.rx.days;
+  return `<div class="hero"><span class="kick">${L('Plan','الخطة')}</span>
+    <h1>${L('From your coach','من مدربك')}</h1>
+    <p>${L('This is the program he wrote for you. Open a day and log your sets.','ده البرنامج اللي كتبهولك. افتح اليوم وسجّل مجموعاتك.')}</p></div>
+  <div class="wrap">
+    ${days.map((d,i)=>`<div class="card" style="margin-bottom:8px">
+      <div class="between"><b>${esc(d.name||(L('Day','يوم')+' '+(i+1)))}</b>
+        <span class="tiny faint">${d.rest?L('rest','راحة'):(d.items||[]).length+' '+L('exercises','تمرين')}</span></div>
+      ${d.rest?'':`<div style="margin-top:6px">${(d.items||[]).map(it=>`<div class="kv" style="padding:3px 0">
+        <span class="small">${esc(exName(byId[it.id]||{id:it.id,en:it.id,ar:it.id}))}</span>
+        <span class="num tiny">${it.sets} × ${it.reps?it.reps:'max'}${it.unit==='sec'?'s':''}${it.load&&it.load.length?' · '+it.load.map(l=>l.w+'kg').join(' / '):''}</span></div>`).join('')}</div>`}
+    </div>`).join('')}
+  </div>${waFooter()}`;
+}
 function vPlan(){
+  if(S.rx&&S.rx.days&&S.rx.days.length) return vPlanRx();
+
   if(!S.plan) return emptyPlan();
   const per=weekVolume(S.plan);
   return `<div class="hero"><span class="kick">${L('Your week','أسبوعك')}</span>
@@ -2916,6 +2967,9 @@ function vCoach(d){
       <div class="kv"><span>${L('Goal','الهدف')}</span><b>${esc(goalName?goalName(p.goal||''):(p.goal||'—'))}</b></div>
       <div class="kv"><span>${L('Bodyweight','الوزن')}</span><b>${lastBw?lastBw.kg+' kg':'—'}${delta!=null?` <span class="tiny faint">(${delta>0?'+':''}${delta.toFixed(1)} ${L('since start','من البداية')})</span>`:''}</b></div>
     </div>
+    <div class="row" style="gap:8px;margin-top:10px">
+      <button class="btn sm" data-act="rxopen" data-uid="${esc(d.uid||'')}">${L('Write his plan','اكتب خطته')}</button>
+    </div>
     <div class="sec"><h2>${L('Plan','الخطة')}</h2><span class="tiny faint">${plan&&plan.days?plan.days.filter(x=>!x.rest).length+' '+L('training days','أيام تمرين'):'—'}</span></div>
     ${plan&&plan.days?plan.days.map((dd,i)=>`<div class="card" style="margin-bottom:8px">
       <div class="between"><b>${esc(dd.name||(L('Day','يوم')+' '+(i+1)))}</b><span class="tiny faint">${(dd.items||[]).length} ${L('exercises','تمرين')}</span></div>
@@ -2934,6 +2988,60 @@ function vCoach(d){
     <div class="card"><textarea class="input" id="coachnote" rows="3" placeholder="${L('Anything you want him to see','أي حاجة عايزه يشوفها')}">${esc(d.note||'')}</textarea>
       <button class="btn sm" style="margin-top:8px" data-act="coachsave" data-uid="${esc(d.uid||'')}">${L('Save note','احفظ الملاحظة')}</button></div>
   </div>`;
+}
+
+/* ---------- the coach writes a plan for one client ---------- */
+function vRxEditor(d){
+  const rx=window.__rx||{days:[]};
+  const days=rx.days||[];
+  return `<div class="top"><div class="topin"><button class="iconbtn" data-act="adminview" data-uid="${esc(d.uid||'')}">‹</button>
+    <div class="bname">${L('Prescribe a plan','اكتب خطة')}<small>${esc(d.email||'')}</small></div>
+    <div class="spacer"></div><button class="iconbtn" data-act="rxsave">💾</button></div></div>
+  <div class="wrap" style="padding-top:14px">
+    <p class="note">${L('This replaces the generated plan for this client only. Every set can carry the load you want him to lift; leave it empty and the app asks him.','ده بيستبدل الخطة المولّدة للعميل ده بس. كل مجموعة تقدر تحط الوزن اللي عايزه يرفعه؛ لو سبتها فاضية التطبيق هيسأله.')}</p>
+    <div class="row" style="gap:8px;margin:10px 0">
+      <button class="btn sm ghost" data-act="rxpreset">${L('Load his client program','حمّل برنامج العميل')}</button>
+      <button class="btn sm" data-act="rxsave">${L('Save the plan','احفظ الخطة')}</button>
+    </div>
+    ${days.map((day,di)=>`<div class="card" style="margin-bottom:8px">
+      <div class="between"><b>${L('Day','يوم')} ${di+1}</b>
+        <span class="row" style="gap:6px">
+          <button class="btn sm ghost" data-act="rxrest" data-d="${di}">${day.rest?L('make training','خليه تمرين'):L('make rest','خليه راحة')}</button>
+          <button class="btn sm ghost" data-act="rxdayname" data-d="${di}">✎</button>
+        </span></div>
+      <div class="tiny faint" style="margin-top:2px">${esc(day.name||'')}</div>
+      ${day.rest?'':`<div style="margin-top:6px">
+        ${(day.items||[]).map((it,ii)=>`<div class="kv" style="padding:4px 0">
+          <span class="small">${esc(exName(byId[it.id]||{id:it.id,en:it.id,ar:it.id}))}<br>
+            <span class="tiny faint">${it.sets} × ${it.reps?it.reps:'max'}${it.unit==='sec'?'s':''}${it.load&&it.load.length?' · '+it.load.map(l=>l.w+'kg'+(l.reps?'×'+l.reps:'')).join(' / '):''}</span></span>
+          <span><button class="btn sm ghost" data-act="rxitem" data-d="${di}" data-i="${ii}">✎</button>
+          <button class="btn sm ghost" data-act="rxdel" data-d="${di}" data-i="${ii}">🗑</button></span></div>`).join('')}
+        <button class="btn sm ghost" style="margin-top:6px" data-act="rxadd" data-d="${di}">＋ ${L('Add exercise','ضيف تمرين')}</button>
+      </div>`}
+    </div>`).join('')}
+  </div>`;
+}
+function vRxPick(){
+  const q=(window.__rxq||'').toLowerCase().trim();
+  const list=(window.DATA.LIB||[]).filter(e=>!e.retired).filter(e=>!q||e.en.toLowerCase().includes(q)||(e.ar||'').includes(q));
+  return `<label class="field"><span>${L('Search the library','دوّر في المكتبة')}</span>
+    <input class="input" id="rxq" data-bind="rxq" value="${esc(window.__rxq||'')}" placeholder="${L('bench, squat, plank…','بنش، سكوات، بلانك…')}"></label>
+    <div style="margin-top:10px;max-height:46vh;overflow:auto">
+    ${list.slice(0,80).map(e=>`<button class="opt" data-act="rxpick" data-id="${esc(e.id)}">
+      <span><span class="t">${esc(L(e.en,e.ar))}</span><span class="tiny faint">${e.muscle} · ${e.eq}</span></span></button>`).join('')}</div>`;
+}
+function vRxItem(exId,item){
+  const ex=byId[exId]||{id:exId,en:exId,ar:exId};
+  const it=item||{sets:3,reps:10,unit:'reps',load:[]};
+  return `<div class="card"><b>${esc(L(ex.en,ex.ar))}</b>
+    <div class="grid2" style="margin-top:8px">
+      <label class="field"><span>${L('Sets','مجموعات')}</span><input class="input" id="rx_sets" type="number" inputmode="numeric" value="${it.sets}"></label>
+      <label class="field"><span>${L('Reps (or seconds)','تكرارات أو ثواني')}</span><input class="input" id="rx_reps" type="number" inputmode="numeric" value="${it.reps}"></label></div>
+    <label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="rx_sec" ${it.unit==='sec'?'checked':''}><span class="small">${L('measured in seconds','بالثواني')}</span></label>
+    <label class="field" style="margin-top:8px"><span>${L('Prescribed loads per set (kg×reps, comma separated)','أوزان كل مجموعة (كجم×تكرار، بفاصلة)')}</span>
+      <input class="input" id="rx_load" value="${(it.load||[]).map(l=>l.w+(l.reps?'x'+l.reps:'')).join(', ')}" placeholder="30x10, 32.5x5"></label>
+    <p class="note">${L('Leave it empty if you have not decided the loads. Nothing is invented.','سيبه فاضي لو لسه محددتش الأوزان. مفيش أرقام بتتألف.')}</p>
+    <button class="btn" style="margin-top:10px" data-act="rxsaveitem" data-id="${esc(exId)}">${L('Save exercise','احفظ التمرين')}</button></div>`;
 }
 
 /* ---------- Admin ---------- */
@@ -3020,7 +3128,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,coachNoteCard,pushCard,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
+window.VIEWS={topbar,tabs,vToday,coachNoteCard,pushCard,vRxEditor,vRxPick,vRxItem,activePlan,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -3057,14 +3165,15 @@ function render(){
   else if(route==='payments'){ body=V.vPayments(adminRows,payList); }
   else if(route==='admin'){ body=V.vAdmin(adminRows); }
   else if(route==='foods'){ body=V.vFoodsAdmin(); }
+  else if(route==='rx'){ body=V.vRxEditor(rxCtx||{}); }
   else if(st.mode==='cloud'&&!st.active){ body=V.vLock(); }
   else if(route==='onboard'){ body=V.vOnboard(); }
   else{
     const map={today:V.vToday,plan:V.vPlan,lib:V.vLib,body:V.vBody,prog:V.vProgress,food:V.vFood,me:V.vMe,plans:V.vPlans};
     body=(map[route]||V.vToday)();
   }
-  const nav=(route==='onboard'||route==='admin'||route==='chpass'||route==='foods')?'':V.tabs(route);
-  const top=(route==='onboard'||route==='admin'||route==='chpass'||route==='foods')?'':V.topbar();
+  const nav=(route==='onboard'||route==='admin'||route==='chpass'||route==='foods'||route==='rx')?'':V.tabs(route);
+  const top=(route==='onboard'||route==='admin'||route==='chpass'||route==='foods'||route==='rx')?'':V.topbar();
   document.getElementById('app').innerHTML=top+body+nav+`<div class="timer" id="timerbar"></div>`;
   renderTimer();
 }
@@ -3153,10 +3262,18 @@ function openExercise(id,dayIdx){
 }
 
 /* ---------- log set sheet ---------- */
+function rxItemFor(exId){
+  const rx=S().rx; if(!rx||!rx.days) return null;
+  for(const d of rx.days){ const it=(d.items||[]).find(x=>x.id===exId); if(it) return it; }
+  return null;
+}
 function openLog(exId,prefill){
   const ex=D.byId[exId]; if(!ex) return;
   const last=V.lastSets(exId);
-  const base=prefill||{w:last[0]?last[0].w:'',r:last[0]?last[0].r:8,rpe:8,type:'normal'};
+  const rxIt=rxItemFor(exId);
+  const done=(S().draft&&S().draft.sets||[]).filter(x=>x.ex===exId).length;
+  const rxLoad=rxIt&&rxIt.load&&rxIt.load[done]?rxIt.load[done]:null;
+  const base=prefill||{w:rxLoad?rxLoad.w:(last[0]?last[0].w:''),r:rxLoad&&rxLoad.reps?rxLoad.reps:(last[0]?last[0].r:8),rpe:8,type:'normal'};
   openSheet(esc(V.exName(ex)),`
     <div class="grid2">
       <label class="field"><span>${L('Weight (kg)','الوزن (كجم)')}</span>
@@ -3170,6 +3287,7 @@ function openLog(exId,prefill){
     <label class="field"><span>${L('Set type','نوع المجموعة')}</span>
       <div class="chips" id="typechips">${[['normal',L('Normal','عادية')],['warmup',L('Warm-up','تسخين')],['drop',L('Drop','دروب')],['failure',L('Failure','فشل')]]
         .map(([k,t])=>`<button class="chip ${base.type===k?'on':''}" data-act="stype" data-v="${k}">${t}</button>`).join('')}</div></label>
+    ${rxIt?`<p class="prevhint" style="margin-top:10px">${L('Coach prescribed','المدرب كاتب')}: ${rxIt.sets} × ${rxIt.reps}${rxIt.unit==='sec'?'s':''}${rxLoad?` · ${L('this set','المجموعة دي')} ${rxLoad.w} kg${rxLoad.reps?' × '+rxLoad.reps:''}`:''}</p>`:''}
     ${last.length?`<p class="prevhint" style="margin-top:10px">${L('Last time','آخر مرة')}: ${last.map(x=>`${x.w}×${x.r}`).join(' · ')}</p>`:''}
     <div class="row" style="gap:8px;margin-top:14px">
       <button class="btn" data-act="saveset" data-id="${exId}">${L('Save set','احفظ المجموعة')}</button>
@@ -3349,6 +3467,83 @@ async function loadAdmin(){
       toast(L('Your session expired. Sign out and sign in again.','جلستك انتهت. اعمل خروج وادخل تاني.'));
     } else { toast(L('Could not load accounts','مش قادر أجيب الحسابات')); }
   }
+}
+
+/* ---------- coach-prescribed plan ---------- */
+let rxCtx=null;
+const RX_DAYS=7;
+function blankRx(){
+  const names=[L('Day 1','يوم ١'),L('Day 2','يوم ٢'),L('Day 3','يوم ٣'),L('Day 4','يوم ٤'),L('Day 5','يوم ٥'),L('Day 6','يوم ٦'),L('Day 7','يوم ٧')];
+  return {days:names.map((n,i)=>({name:'',rest:false,items:[]}))};
+}
+async function openRx(uid){
+  toast(L('Loading','بيحمّل'));
+  try{
+    const row=await ST.Sync.coachRx(uid);
+    const client=(adminRows||[]).find(x=>x.user_id===uid)||{};
+    rxCtx={uid:uid,email:client.email||''};
+    window.__rx=row&&row.days&&row.days.length?{days:row.days}:blankRx();
+    route='rx'; window.scrollTo(0,0); render();
+  }catch(e){ toast(L('Could not load his plan','مش قادر أجيب خطته')); }
+}
+function saveRxItem(exId){
+  const val=x=>{ const el=document.getElementById(x); return el?el.value:''; };
+  const sets=Math.max(1,parseInt(val('rx_sets'),10)||1);
+  const reps=Math.max(0,parseInt(val('rx_reps'),10)||0);
+  const unit=(document.getElementById('rx_sec')||{}).checked?'sec':'reps';
+  const load=String(val('rx_load')||'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>{
+    const m=/^(\d+(?:\.\d+)?)\s*(?:x|×|\*)\s*(\d+)$/i.exec(x);
+    if(m) return {w:parseFloat(m[1]),reps:parseInt(m[2],10)};
+    const w=parseFloat(x); return isFinite(w)?{w:w,reps:null}:null;
+  }).filter(Boolean);
+  const item={id:exId,sets:sets,reps:reps,unit:unit,load:load};
+  const di=window.__rxday==null?0:window.__rxday;
+  const ii=window.__rxidx;
+  const dd=window.__rx.days[di];
+  if(ii!=null&&ii>=0) dd.items[ii]=item; else dd.items.push(item);
+  window.__rxday=null; window.__rxidx=null;
+  closeSheet(); R();
+  toast(L('Added to the day','اتضاف لليوم'));
+}
+function saveRx(){
+  if(!rxCtx||!rxCtx.uid){ toast(L('No client selected','مفيش عميل محدد')); return; }
+  ST.Sync.saveRx(rxCtx.uid,{days:window.__rx.days,from:'coach'})
+    .then(()=>{ toast(L('Plan saved. He sees it next time he opens the app.','الخطة اتحفظت. هيشوفها أول ما يفتح التطبيق.')); })
+    .catch(e=>toast(String(e&&e.message||e).slice(0,90)));
+}
+/* his client's program, exactly as he wrote it, with the weights he prescribed */
+function presetRx(){
+  const d=(name,items)=>({name:name,rest:false,items:items});
+  const ex=(id,sets,reps,load,unit)=>({id:id,sets:sets,reps:reps,unit:unit||'reps',load:(load||[]).map(([w,r])=>({w:w,reps:r}))});
+  return {days:[
+    d('Chest + Triceps',[
+      ex('bench',4,8,[[30,10],[32.5,5]]),
+      ex('incdb',3,12,[[25,10],[30,8],[35,6]]),
+      ex('chestpress',3,12,[[60,10],[80,10],[90,10]]),
+      ex('cablefly',2,15,[[35,10]]),
+      ex('ropepd',3,12,[[35,10]]),
+      ex('ohtri',3,15,[[30,8]]),
+      ex('plank',3,40,null,'sec'),
+      ex('revcrunch',3,15)
+    ]),
+    d('Back + Biceps + Traps',[
+      ex('pullup',3,10), ex('latpd',3,12), ex('chestsuprow',3,12), ex('cabrow',2,12),
+      ex('facepull',3,15), ex('ezcurl',3,12), ex('hammer',3,12), ex('dbshrug',3,15),
+      ex('deadhg',2,30,null,'sec')
+    ]),
+    {name:'Rest',rest:true,items:[]},
+    d('Legs + Shoulders',[
+      ex('squat',4,10), ex('rdl',3,10), ex('legpress',3,12), ex('legcurl',3,12),
+      ex('legext',2,15), ex('stcalf',3,15), ex('dbpress',3,10), ex('lat',4,15), ex('revpecdeck',3,15)
+    ]),
+    {name:'Rest',rest:true,items:[]},
+    d('Upper Body + Core',[
+      ex('incmach',3,12), ex('neutralpd',3,12), ex('cablat',3,15), ex('cabcurl',2,12),
+      ex('ropeext',2,12), ex('pushup',3,0), ex('dips',2,12),
+      ex('hanging',3,12), ex('sideplank',3,30,null,'sec'), ex('deadbug',2,12)
+    ]),
+    {name:'Rest',rest:true,items:[]}
+  ]};
 }
 
 /* ---------- food log helpers ---------- */
@@ -3536,6 +3731,7 @@ document.addEventListener('click',ev=>{
         .catch(e=>toast(String(e&&e.message||e).slice(0,90)));
       break;
     }
+    case 'rxopen': openRx(d.uid); break;
     case 'coachsave': {
       const el=document.getElementById('coachnote');
       const text=el?el.value:'';
@@ -3590,6 +3786,21 @@ document.addEventListener('click',ev=>{
       break;
     case 'pushoff': ST.Sync.disablePush().then(()=>{R();toast(L('Alerts off','التنبيهات اتقفلت'));}); break;
     case 'notedismiss': if(S().note) { S().noteSeen=S().note.at||new Date().toISOString(); ST.save(); R(); } break;
+    /* ---- coach-prescribed plan ---- */
+    case 'rxopen': openRx(d.uid); break;
+    case 'rxadd': window.__rxq=''; window.__rxday=parseInt(d.d,10)||0; window.__rxidx=null; openSheet(L('Add exercise','ضيف تمرين'),V.vRxPick()); break;
+    case 'rxpick': openSheet(L('Exercise','التمرين'),V.vRxItem(d.id)); break;
+    case 'rxsaveitem': saveRxItem(d.id); break;
+    case 'rxitem': window.__rxday=parseInt(d.d,10); window.__rxidx=parseInt(d.i,10); openSheet(L('Exercise','التمرين'),V.vRxItem(window.__rx.days[d.d].items[d.i].id,window.__rx.days[d.d].items[d.i])); break;
+    case 'rxdel': { const dd=window.__rx.days[d.d]; dd.items.splice(parseInt(d.i,10),1); R(); break; }
+    case 'rxrest': { const dd=window.__rx.days[d.d]; dd.rest=!dd.rest; if(dd.rest) dd.items=[]; R(); break; }
+    case 'rxdayname': {
+      const dd=window.__rx.days[d.d];
+      const nm=prompt(L('Day name','اسم اليوم'),dd.name||'');
+      if(nm!=null){ dd.name=nm; R(); }
+      break; }
+    case 'rxpreset': window.__rx=presetRx(); R(); toast(L('His client program loaded. Check it and save.','برنامج العميل اتحمّل. راجعه واحفظ.')); break;
+    case 'rxsave': saveRx(); break;
     /* ---- food log ---- */
     case 'foodadd': window.__foodq=''; window.__foodEditId=null; openSheet(L('Add food','ضيف أكل'),V.vFoodPick()); break;
     case 'foodpick': openSheet(L('Grams','الجرامات'),V.vFoodEntry(d.id)); break;
@@ -3632,6 +3843,7 @@ document.addEventListener('click',ev=>{
 document.addEventListener('input',ev=>{
   const el=ev.target.closest('[data-bind]'); if(!el) return;
   const k=el.dataset.bind;
+  if(k==='rxq'){ window.__rxq=el.value; const sh=document.querySelector('.sheet .sheetin'); if(sh) sh.innerHTML=V.vRxPick(); const q=document.getElementById('rxq'); if(q){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); } return; }
   if(k==='foodq'){ window.__foodq=el.value; const y=window.scrollY;
     const sh=document.querySelector('.sheet .sheetin'); if(sh) sh.innerHTML=V.vFoodPick();
     const q=document.getElementById('foodq'); if(q){ q.focus(); q.setSelectionRange(q.value.length,q.value.length); }
