@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261219-130213-a80ba14c";</script>
+<script>window.BUILD="20261219-130903-a5bb9c49";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2033,6 +2033,7 @@ function waFooter(){
 
 /* ---------- Today ---------- */
 /* a plan the coach prescribed for this client wins over the generated one */
+function isCoach(){ const st=window.STORE.subState(); return !!(st&&st.isAdmin); }
 function activePlan(){
   if(S.rx&&S.rx.days&&S.rx.days.length) return {days:S.rx.days,from:'coach'};
   return S.plan||null;
@@ -2043,6 +2044,11 @@ function planDay(idx){
 }
 function nextDayIdx(){
   const p=activePlan(); if(!p||!p.days.length) return 0;
+  /* a coach's program is written against the week: Day 1 is Saturday, Day 7 is Friday.
+     the client opens on the day the week is actually on, rest days included. */
+  if(S.rx&&Array.isArray(S.rx.days)&&S.rx.days.length===7){
+    return (new Date().getDay()+1)%7;
+  }
   const last=S.sessions[0];
   let i=last?(last.dayIdx+1)%p.days.length:0;
   for(let k=0;k<p.days.length;k++){ const d=planDay(i+k); if(d&&!d.rest) return (i+k)%p.days.length; }
@@ -2106,7 +2112,7 @@ function vToday(){
       <button class="exhead" data-act="exsheet" data-id="${it.id}" data-day="${idx}">
         ${thumb(ex)}
         <span class="meta"><span class="nm">${esc(exName(ex))}</span>
-          <span class="sub">${it.sets} × ${it.reps} · RPE ${it.rpe} · ${Math.round(it.rest/60*10)/10}${L('m rest','د راحة')}
+          <span class="sub">${it.sets} × ${it.reps}${it.rpe?' · RPE '+it.rpe:''} · ${Math.round((it.rest||S.settings.rest||120)/60*10)/10}${L('m rest','د راحة')}
           ${prs?` · PR ${prs.one}kg`:''}</span></span>
         <span class="chev">›</span></button>
       <div class="sets">
@@ -2129,7 +2135,7 @@ function vToday(){
   <div class="wrap">
     ${coachNoteCard()}
     ${pushCard()}
-    ${S.plan&&S.plan.reviewed===false?`<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
+    ${isCoach()&&S.plan&&S.plan.reviewed===false?`<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
       <div class="between"><div><span class="kick">${L('Draft','مسودة')}</span>
         <h3 class="h3" style="margin-top:2px">${L('Plan waiting for your review','الخطة مستنية مراجعتك')}</h3></div></div>
       <p class="note" style="margin-top:6px">${L('The client does not see this plan until you release it. Edit anything first.','العميل مش شايف الخطة دي لحد ما تعتمدها. عدّل اللي تحبه الأول.')}</p>
