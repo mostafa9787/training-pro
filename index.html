@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261219-125025-574b65af";</script>
+<script>window.BUILD="20261219-125436-78a82f9e";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2171,7 +2171,7 @@ function vPlanRx(){
         <span class="tiny faint">${d.rest?L('rest','راحة'):(d.items||[]).length+' '+L('exercises','تمرين')}</span></div>
       ${d.rest?'':`<div style="margin-top:6px">${(d.items||[]).map(it=>`<div class="kv" style="padding:3px 0">
         <span class="small">${esc(exName(byId[it.id]||{id:it.id,en:it.id,ar:it.id}))}</span>
-        <span class="num tiny">${it.sets} × ${it.reps?it.reps:'max'}${it.unit==='sec'?'s':''}${it.load&&it.load.length?' · '+it.load.map(l=>l.w+'kg').join(' / '):''}</span></div>`).join('')}</div>`}
+        <span class="num tiny">${it.sets} × ${it.reps?(it.reps+(it.repsTo?'-'+it.repsTo:'')):'max'}${it.unit==='sec'?'s':''}${it.load&&it.load.length?' · '+it.load.map(l=>l.w+'kg').join(' / '):''}</span></div>`).join('')}</div>`}
     </div>`).join('')}
   </div>${waFooter()}`;
 }
@@ -3013,7 +3013,7 @@ function vRxEditor(d){
       ${day.rest?'':`<div style="margin-top:6px">
         ${(day.items||[]).map((it,ii)=>`<div class="kv" style="padding:4px 0">
           <span class="small">${esc(exName(byId[it.id]||{id:it.id,en:it.id,ar:it.id}))}<br>
-            <span class="tiny faint">${it.sets} × ${it.reps?it.reps:'max'}${it.unit==='sec'?'s':''}${it.load&&it.load.length?' · '+it.load.map(l=>l.w+'kg'+(l.reps?'×'+l.reps:'')).join(' / '):''}</span></span>
+            <span class="tiny faint">${it.sets} × ${it.reps?(it.reps+(it.repsTo?'-'+it.repsTo:'')):'max'}${it.unit==='sec'?'s':''}${it.load&&it.load.length?' · '+it.load.map(l=>l.w+'kg'+(l.reps?'×'+l.reps:'')).join(' / '):''}</span></span>
           <span><button class="btn sm ghost" data-act="rxitem" data-d="${di}" data-i="${ii}">✎</button>
           <button class="btn sm ghost" data-act="rxdel" data-d="${di}" data-i="${ii}">🗑</button></span></div>`).join('')}
         <button class="btn sm ghost" style="margin-top:6px" data-act="rxadd" data-d="${di}">＋ ${L('Add exercise','ضيف تمرين')}</button>
@@ -3036,7 +3036,7 @@ function vRxItem(exId,item){
   return `<div class="card"><b>${esc(L(ex.en,ex.ar))}</b>
     <div class="grid2" style="margin-top:8px">
       <label class="field"><span>${L('Sets','مجموعات')}</span><input class="input" id="rx_sets" type="number" inputmode="numeric" value="${it.sets}"></label>
-      <label class="field"><span>${L('Reps (or seconds)','تكرارات أو ثواني')}</span><input class="input" id="rx_reps" type="number" inputmode="numeric" value="${it.reps}"></label></div>
+      <label class="field"><span>${L('Reps (or seconds)','تكرارات أو ثواني')}</span><input class="input" id="rx_reps" value="${it.reps?(it.reps+(it.repsTo?'-'+it.repsTo:'')):'max'}"></label></div>
     <label class="row" style="gap:8px;align-items:center"><input type="checkbox" id="rx_sec" ${it.unit==='sec'?'checked':''}><span class="small">${L('measured in seconds','بالثواني')}</span></label>
     <label class="field" style="margin-top:8px"><span>${L('Prescribed loads per set (kg×reps, comma separated)','أوزان كل مجموعة (كجم×تكرار، بفاصلة)')}</span>
       <input class="input" id="rx_load" value="${(it.load||[]).map(l=>l.w+(l.reps?'x'+l.reps:'')).join(', ')}" placeholder="30x10, 32.5x5"></label>
@@ -3489,14 +3489,17 @@ async function openRx(uid){
 function saveRxItem(exId){
   const val=x=>{ const el=document.getElementById(x); return el?el.value:''; };
   const sets=Math.max(1,parseInt(val('rx_sets'),10)||1);
-  const reps=Math.max(0,parseInt(val('rx_reps'),10)||0);
+  const repsRaw=String(val('rx_reps')||'').trim();
+  const rm=/^(\d+)\s*[-–]\s*(\d+)$/.exec(repsRaw);
+  const reps=Math.max(0,parseInt(rm?rm[1]:repsRaw,10)||0);
+  const repsTo=rm?parseInt(rm[2],10):null;
   const unit=(document.getElementById('rx_sec')||{}).checked?'sec':'reps';
   const load=String(val('rx_load')||'').split(',').map(x=>x.trim()).filter(Boolean).map(x=>{
     const m=/^(\d+(?:\.\d+)?)\s*(?:x|×|\*)\s*(\d+)$/i.exec(x);
     if(m) return {w:parseFloat(m[1]),reps:parseInt(m[2],10)};
     const w=parseFloat(x); return isFinite(w)?{w:w,reps:null}:null;
   }).filter(Boolean);
-  const item={id:exId,sets:sets,reps:reps,unit:unit,load:load};
+  const item={id:exId,sets:sets,reps:reps,repsTo:repsTo,unit:unit,load:load};
   const di=window.__rxday==null?0:window.__rxday;
   const ii=window.__rxidx;
   const dd=window.__rx.days[di];
@@ -3514,32 +3517,33 @@ function saveRx(){
 /* his client's program, exactly as he wrote it, with the weights he prescribed */
 function presetRx(){
   const d=(name,items)=>({name:name,rest:false,items:items});
-  const ex=(id,sets,reps,load,unit)=>({id:id,sets:sets,reps:reps,unit:unit||'reps',load:(load||[]).map(([w,r])=>({w:w,reps:r}))});
+  const ex=(id,sets,reps,load,unit,repsTo)=>({id:id,sets:sets,reps:reps,repsTo:repsTo||null,unit:unit||'reps',load:(load||[]).map(([w,r])=>({w:w,reps:r}))});
   return {days:[
     d('Chest + Triceps',[
-      ex('bench',4,8,[[30,10],[32.5,5]]),
-      ex('incdb',3,12,[[25,10],[30,8],[35,6]]),
-      ex('chestpress',3,12,[[60,10],[80,10],[90,10]]),
-      ex('cablefly',2,15,[[35,10]]),
-      ex('ropepd',3,12,[[35,10]]),
-      ex('ohtri',3,15,[[30,8]]),
+      ex('bench',4,6,[[30,10],[32.5,5]],'reps',8),
+      ex('incdb',3,8,[[25,10],[30,8],[35,6]],'reps',12),
+      ex('chestpress',3,10,[[60,10],[80,10],[90,10]],'reps',12),
+      ex('cablefly',2,12,[[35,10]],'reps',15),
+      ex('ropepd',3,10,[[35,10]],'reps',12),
+      ex('ohtri',3,12,[[30,8]],'reps',15),
       ex('plank',3,40,null,'sec'),
       ex('revcrunch',3,15)
     ]),
     d('Back + Biceps + Traps',[
-      ex('pullup',3,10), ex('latpd',3,12), ex('chestsuprow',3,12), ex('cabrow',2,12),
-      ex('facepull',3,15), ex('ezcurl',3,12), ex('hammer',3,12), ex('dbshrug',3,15),
-      ex('deadhg',2,30,null,'sec')
+      ex('pullup',3,6,null,'reps',10), ex('latpd',3,10,null,'reps',12), ex('chestsuprow',3,8,null,'reps',12),
+      ex('cabrow',2,10,null,'reps',12), ex('facepull',3,15), ex('ezcurl',3,8,null,'reps',12),
+      ex('hammer',3,10,null,'reps',12), ex('dbshrug',3,12,null,'reps',15), ex('deadhg',2,30,null,'sec')
     ]),
     {name:'Rest',rest:true,items:[]},
     d('Legs + Shoulders',[
-      ex('squat',4,10), ex('rdl',3,10), ex('legpress',3,12), ex('legcurl',3,12),
-      ex('legext',2,15), ex('stcalf',3,15), ex('dbpress',3,10), ex('lat',4,15), ex('revpecdeck',3,15)
+      ex('squat',4,8,null,'reps',10), ex('rdl',3,8,null,'reps',10), ex('legpress',3,10,null,'reps',12),
+      ex('legcurl',3,12), ex('legext',2,12,null,'reps',15), ex('stcalf',3,15),
+      ex('dbpress',3,8,null,'reps',10), ex('lat',4,12,null,'reps',15), ex('revpecdeck',3,12,null,'reps',15)
     ]),
     {name:'Rest',rest:true,items:[]},
     d('Upper Body + Core',[
-      ex('incmach',3,12), ex('neutralpd',3,12), ex('cablat',3,15), ex('cabcurl',2,12),
-      ex('ropeext',2,12), ex('pushup',3,0), ex('dips',2,12),
+      ex('incmach',3,10,null,'reps',12), ex('neutralpd',3,10,null,'reps',12), ex('cablat',3,12,null,'reps',15),
+      ex('cabcurl',2,12), ex('ropeext',2,12), ex('pushup',3,0), ex('dips',2,8,null,'reps',12),
       ex('hanging',3,12), ex('sideplank',3,30,null,'sec'), ex('deadbug',2,12)
     ]),
     {name:'Rest',rest:true,items:[]}
