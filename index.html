@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261219-130903-a5bb9c49";</script>
+<script>window.BUILD="20261219-132255-0628225e";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1749,6 +1749,42 @@ const Sync={
       return S.rx;
     }catch(e){ return null; }
   },
+  /* ---------- chat: one thread per client, coach on the other side ---------- */
+  async chatList(uid){
+    await this.refresh();
+    const rows=await this.rest('chat_messages?select=id,client_id,sender,body,media_path,media_kind,media_seconds,created_at&client_id=eq.'+uid+'&order=created_at.asc&limit=200');
+    return (rows||[]).map(r=>({id:r.id,client:r.client_id,sender:r.sender,body:r.body||'',
+      media:r.media_path||null,kind:r.media_kind||null,secs:r.media_seconds||null,at:r.created_at}));
+  },
+  async chatSend(uid,sender,msg){
+    await this.refresh();
+    const row={client_id:uid,sender:sender,body:(msg&&msg.body)||null,
+      media_path:(msg&&msg.media)||null,media_kind:(msg&&msg.kind)||null,media_seconds:(msg&&msg.secs)||null};
+    const r=await this.rest('chat_messages',{method:'POST',headers:{Prefer:'return=representation'},
+      body:JSON.stringify([row])});
+    const got=Array.isArray(r)?r[0]:r;
+    return got||null;
+  },
+  async chatUpload(uid,blob,ext){
+    await this.refresh();
+    const name=uid+'/'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,7)+'.'+(ext||'bin');
+    const r=await fetch(CFG.url+'/storage/v1/object/chat/'+name,{method:'POST',
+      headers:{apikey:CFG.anonKey,Authorization:'Bearer '+(S.auth&&S.auth.access_token),'Content-Type':blob.type||'application/octet-stream','x-upsert':'false'},
+      body:blob});
+    if(!r.ok){ const t=await r.text(); throw new Error(t.slice(0,140)); }
+    return name;
+  },
+  async chatUrl(path){
+    if(!path) return '';
+    await this.refresh();
+    try{
+      const r=await fetch(CFG.url+'/storage/v1/object/sign/chat/'+path,{method:'POST',
+        headers:{'Content-Type':'application/json',apikey:CFG.anonKey,Authorization:'Bearer '+(S.auth&&S.auth.access_token)},
+        body:JSON.stringify({expiresIn:86400})});
+      const d=await r.json();
+      return d&&d.signedURL?(CFG.url+'/storage/v1'+d.signedURL):'';
+    }catch(e){ return ''; }
+  },
   async coachRx(uid){
     const r=await this.rest('prescribed_plans?select=plan,updated_at&user_id=eq.'+uid);
     const row=(r&&r[0])||null;
@@ -2033,6 +2069,45 @@ function waFooter(){
 
 /* ---------- Today ---------- */
 /* a plan the coach prescribed for this client wins over the generated one */
+
+/* ---------- chat thread: the client and his coach, one thread per client ---------- */
+function vChat(){
+  const c=window.__chat||{uid:'',role:'client',msgs:[],loading:false,busy:false,urls:{}};
+  const mine=c.role==='client';
+  const rows=(c.msgs||[]).map(m=>{
+    const own=(m.sender==='client')===mine;
+    const t=new Date(m.at||Date.now());
+    const when=t.toLocaleString(S.settings.lang==='ar'?'ar-EG':'en-GB',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'});
+    const media=m.media?(m.kind==='image'
+        ? `<img src="${esc(c.urls[m.media]||'')}" style="max-width:200px;border-radius:12px;display:block;margin-top:6px" alt="">`
+        : (m.kind==='audio'
+          ? `<audio controls src="${esc(c.urls[m.media]||'')}" style="margin-top:6px;max-width:220px"></audio>`
+          : `<span class="tiny faint">${esc(m.kind||'file')}</span>`)):'';
+    return `<div style="display:flex;justify-content:${own?'flex-end':'flex-start'};margin:8px 0">
+      <div style="max-width:78%;background:${own?'var(--acc)':'var(--card2)'};color:${own?'#111':'inherit'};border-radius:14px;padding:9px 12px">
+        ${m.body?`<div style="white-space:pre-wrap">${esc(m.body)}</div>`:''}
+        ${media}
+        <div class="tiny" style="opacity:.6;margin-top:4px">${when}</div>
+      </div></div>`;
+  }).join('');
+  return `<div class="top"><div class="topin"><button class="iconbtn" data-act="chatback">‹</button>
+    <div class="bname">${L('Chat','المحادثة')}<small>${mine?L('Your coach','مدربك'):esc(c.email||L('Client','العميل'))}</small></div>
+    <div class="spacer"></div><button class="iconbtn" data-act="chatrefresh">↻</button></div></div>
+  <div class="wrap" style="padding-top:12px;padding-bottom:150px">
+    ${c.loading?`<p class="note">${L('Loading','بيحمّل')}</p>`:(rows||`<p class="note">${L('No messages yet. Say hello.','لسه مفيش رسائل. ابدأ انت.')}</p>`)}
+  </div>
+  <div style="position:fixed;left:0;right:0;bottom:64px;background:var(--bg);border-top:1px solid var(--line);padding:8px 10px;z-index:5">
+    <div class="row" style="gap:6px;align-items:center">
+      <input id="chat_text" class="input" placeholder="${L('Message','اكتب رسالة')}" style="flex:1" ${c.busy?'disabled':''}>
+      <button class="iconbtn" data-act="chatphoto" title="${L('Photo','صورة')}" ${c.busy?'disabled':''}>📷</button>
+      <button class="iconbtn" data-act="chatvoice" title="${L('Voice note','فويس')}" ${c.busy?'disabled':''}>${c.recording?'⏹':'🎙'}</button>
+      <button class="btn sm" data-act="chatsend" ${c.busy?'disabled':''}>${L('Send','ابعت')}</button>
+    </div>
+    ${c.recording?`<p class="tiny faint" style="margin-top:6px">${L('Recording… tap the mic again to send.','بيسجل… دوس المايك تاني عشان يبعت.')}</p>`:''}
+    <input type="file" id="chat_file" accept="image/*" style="display:none" data-act="chatfile">
+  </div>`;
+}
+
 function isCoach(){ const st=window.STORE.subState(); return !!(st&&st.isAdmin); }
 function activePlan(){
   if(S.rx&&S.rx.days&&S.rx.days.length) return {days:S.rx.days,from:'coach'};
@@ -2112,7 +2187,7 @@ function vToday(){
       <button class="exhead" data-act="exsheet" data-id="${it.id}" data-day="${idx}">
         ${thumb(ex)}
         <span class="meta"><span class="nm">${esc(exName(ex))}</span>
-          <span class="sub">${it.sets} × ${it.reps}${it.rpe?' · RPE '+it.rpe:''} · ${Math.round((it.rest||S.settings.rest||120)/60*10)/10}${L('m rest','د راحة')}
+          <span class="sub">${it.sets} × ${it.reps}${it.repsTo?'-'+it.repsTo:''}${it.unit==='sec'?'s':''}${it.rpe?' · RPE '+it.rpe:''} · ${Math.round((it.rest||S.settings.rest||120)/60*10)/10}${L('m rest','د راحة')}
           ${prs?` · PR ${prs.one}kg`:''}</span></span>
         <span class="chev">›</span></button>
       <div class="sets">
@@ -2134,6 +2209,9 @@ function vToday(){
     </div></div>
   <div class="wrap">
     ${coachNoteCard()}
+    ${S.auth&&!isCoach()?`<div class="card" data-act="chatopen" data-uid="${esc(S.auth.user.id)}" style="cursor:pointer">
+      <div class="between"><b>${L('Message your coach','كلّم مدربك')}</b><span class="chev">›</span></div>
+      <p class="tiny faint" style="margin-top:4px">${L('Send him a message, a photo or a voice note.','ابعتله رسالة أو صورة أو فويس.')}</p></div>`:''}
     ${pushCard()}
     ${isCoach()&&S.plan&&S.plan.reviewed===false?`<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
       <div class="between"><div><span class="kick">${L('Draft','مسودة')}</span>
@@ -2975,6 +3053,7 @@ function vCoach(d){
     </div>
     <div class="row" style="gap:8px;margin-top:10px">
       <button class="btn sm" data-act="rxopen" data-uid="${esc(d.uid||'')}">${L('Write his plan','اكتب خطته')}</button>
+      <button class="btn sm ghost" data-act="chatopen" data-uid="${esc(d.uid||'')}" data-coach="1">${L('Chat with him','كلّمه')}</button>
     </div>
     <div class="sec"><h2>${L('Plan','الخطة')}</h2><span class="tiny faint">${plan&&plan.days?plan.days.filter(x=>!x.rest).length+' '+L('training days','أيام تمرين'):'—'}</span></div>
     ${plan&&plan.days?plan.days.map((dd,i)=>`<div class="card" style="margin-bottom:8px">
@@ -3134,7 +3213,7 @@ function vAdmin(rows){
   </div>`;
 }
 
-window.VIEWS={topbar,tabs,vToday,coachNoteCard,pushCard,vRxEditor,vRxPick,vRxItem,activePlan,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
+window.VIEWS={topbar,tabs,vChat,vToday,coachNoteCard,pushCard,vRxEditor,vRxPick,vRxItem,activePlan,vPlan,vLib,vBody,vProgress,vFood,vFoodTeaser,vFoodLog,vFoodPick,vFoodEntry,vFoodsAdmin,vFoodForm,vCoachLogs,logTotals,logRowsFor,vMe,vOnboard,vLock,vPlans,vOffer,vAuthGate,vChpass,pwFields,vAdmin,vPayments,vCoach,thumb,figImg,
   exName,dayName,mName,eName,L,esc,n,fmtDate,goalName,weekVolume,OB,filteredLib,LIBFILTER,nextDayIdx,planDay,draftFor,setsOf,lastSets,todayStr,TODAYVIEW,lastLabel};
 })();
 
@@ -3167,6 +3246,7 @@ function render(){
   if(st.mustChange&&route!=='chpass'){ route='chpass'; }
   if(route==='chpass'){ body=V.vChpass(); }
   else if(route==='offer'){ body=V.vOffer(); }
+  else if(route==='chat'){ body=V.vChat(); }
   else if(route==='coach'){ body=V.vCoach(coachData); }
   else if(route==='payments'){ body=V.vPayments(adminRows,payList); }
   else if(route==='admin'){ body=V.vAdmin(adminRows); }
@@ -3482,6 +3562,80 @@ function blankRx(){
   const names=[L('Day 1','يوم ١'),L('Day 2','يوم ٢'),L('Day 3','يوم ٣'),L('Day 4','يوم ٤'),L('Day 5','يوم ٥'),L('Day 6','يوم ٦'),L('Day 7','يوم ٧')];
   return {days:names.map((n,i)=>({name:'',rest:false,items:[]}))};
 }
+
+/* ---------- chat: one thread per client ---------- */
+function chatState(){ if(!window.__chat) window.__chat={uid:'',role:'client',msgs:[],loading:false,busy:false,urls:{},email:''}; return window.__chat; }
+async function openChat(uid,isCoach){
+  const c=chatState();
+  c.uid=uid; c.role=isCoach?'coach':'client'; c.msgs=[]; c.urls={}; c.loading=true; c.busy=false; c.recording=false;
+  const row=(adminRows||[]).find(x=>x.user_id===uid);
+  c.email=(isCoach&&row&&row.email)||'';
+  c.back=isCoach?'coach':'today';
+  route='chat'; window.scrollTo(0,0); render();
+  await loadChat();
+}
+async function loadChat(){
+  const c=chatState();
+  try{
+    c.msgs=await ST.Sync.chatList(c.uid);
+    for(const m of c.msgs){ if(m.media&&!c.urls[m.media]){ c.urls[m.media]=await ST.Sync.chatUrl(m.media); } }
+  }catch(e){ toast(L('Could not load the chat','مش قادر أجيب المحادثة')); }
+  c.loading=false; render();
+}
+function chatBack(){ const c=chatState(); if(c.back==='coach'){ route='coach'; } else { route='today'; } render(); }
+async function sendChat(){
+  const c=chatState(); if(c.busy) return;
+  const el=document.getElementById('chat_text');
+  const text=(el&&el.value||'').trim();
+  if(!text) return;
+  c.busy=true; render();
+  try{
+    await ST.Sync.chatSend(c.uid,c.role==='coach'?'coach':'client',{body:text});
+    const n=chatState(); n.busy=false;
+    await loadChat();
+  }catch(e){ chatState().busy=false; render(); toast(String(e&&e.message||e).slice(0,90)); }
+}
+async function sendChatMedia(blob,kind,secs){
+  const c=chatState(); if(c.busy) return;
+  c.busy=true; render();
+  try{
+    const ext=kind==='image'?((blob.type.split('/')[1]||'jpg').replace('jpeg','jpg')):'webm';
+    const path=await ST.Sync.chatUpload(c.uid,blob,ext);
+    await ST.Sync.chatSend(c.uid,c.role==='coach'?'coach':'client',{media:path,kind:kind,secs:secs||null});
+    chatState().busy=false;
+    await loadChat();
+  }catch(e){ chatState().busy=false; render(); toast(String(e&&e.message||e).slice(0,90)); }
+}
+function pickChatPhoto(){ const el=document.getElementById('chat_file'); if(el) el.click(); }
+function onChatFile(inp){
+  const f=inp&&inp.files&&inp.files[0]; if(!f) return;
+  sendChatMedia(f,'image');
+}
+async function toggleVoice(){
+  const c=chatState();
+  if(c.recording){
+    c.recording=false; render();
+    try{ window.__rec.stop(); }catch(e){}
+    return;
+  }
+  if(!navigator.mediaDevices||!window.MediaRecorder){ toast(L('This phone cannot record here','الموبايل ده مش بيسجل هنا')); return; }
+  try{
+    const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+    const rec=new MediaRecorder(stream);
+    const chunks=[]; const started=Date.now();
+    rec.ondataavailable=e=>{ if(e.data&&e.data.size) chunks.push(e.data); };
+    rec.onstop=()=>{
+      stream.getTracks().forEach(t=>t.stop());
+      const secs=Math.round((Date.now()-started)/1000);
+      if(!chunks.length) return;
+      const blob=new Blob(chunks,{type:chunks[0].type||'audio/webm'});
+      sendChatMedia(blob,'audio',secs);
+    };
+    window.__rec=rec; rec.start();
+    c.recording=true; render();
+  }catch(e){ toast(L('The microphone is blocked','المايك مقفول')); }
+}
+
 async function openRx(uid){
   toast(L('Loading','بيحمّل'));
   try{
@@ -3792,6 +3946,13 @@ document.addEventListener('click',ev=>{
     case 'pushoff': ST.Sync.disablePush().then(()=>{R();toast(L('Alerts off','التنبيهات اتقفلت'));}); break;
     case 'notedismiss': if(S().note) { S().noteSeen=S().note.at||new Date().toISOString(); ST.save(); R(); } break;
     /* ---- coach-prescribed plan ---- */
+    /* ---- chat ---- */
+    case 'chatopen': openChat(d.uid,d.coach==='1'||d.coach===1); break;
+    case 'chatback': chatBack(); break;
+    case 'chatrefresh': loadChat(); break;
+    case 'chatsend': sendChat(); break;
+    case 'chatphoto': pickChatPhoto(); break;
+    case 'chatvoice': toggleVoice(); break;
     case 'rxopen': openRx(d.uid); break;
     case 'rxadd': window.__rxq=''; window.__rxday=parseInt(d.d,10)||0; window.__rxidx=null; openSheet(L('Add exercise','ضيف تمرين'),V.vRxPick()); break;
     case 'rxpick': openSheet(L('Exercise','التمرين'),V.vRxItem(d.id)); break;
@@ -3845,6 +4006,9 @@ document.addEventListener('click',ev=>{
   }
 });
 
+document.addEventListener('keydown',ev=>{
+  if(ev.target&&ev.target.id==='chat_text'&&ev.key==='Enter'){ ev.preventDefault(); sendChat(); }
+});
 document.addEventListener('input',ev=>{
   const el=ev.target.closest('[data-bind]'); if(!el) return;
   const k=el.dataset.bind;
@@ -3858,6 +4022,7 @@ document.addEventListener('input',ev=>{
   V.OB.data[k]=el.value;
 });
 document.addEventListener('change',ev=>{
+  if(ev.target&&ev.target.id==='chat_file'){ onChatFile(ev.target); return; }
   const el=ev.target.closest('[data-bind]'); if(!el) return;
   if(el.dataset.bind==='avoid') V.OB.data.avoid=el.value.split(',').map(x=>x.trim()).filter(Boolean);
 });
