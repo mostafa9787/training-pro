@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261219-132255-0628225e";</script>
+<script>window.BUILD="20261219-132935-19c0ca95";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -471,7 +471,32 @@ const ROWS=[
 ['incmach','Incline Machine Press','بنش مايل جهاز','chest','machine','inclinepress','machine','side',5],
 ['neutralpd','Neutral-Grip Lat Pulldown','سحب قبضة محايدة','back','cable','latpull','cable_high','iso',2.5],
 ['ropeext','Rope Triceps Extension','ترايسبس حبل فوق الرأس','triceps','cable','ohp','cable_high','iso',2.5],
-['ezcurl','EZ Bar Curl','بايسبس بار متعرج','biceps','barbell','curl','bar','side',2.5]
+['ezcurl','EZ Bar Curl','بايسبس بار متعرج','biceps','barbell','curl','bar','side',2.5],
+/* bodyweight and machine work his own program and a commercial gym actually has */
+['birddog','Bird Dog','بيرد دوج','abs','bodyweight','plank','mat','side',0],
+['assistdip','Assisted Dip Machine','جهاز ديب مساعد','chest','machine','dips','machine','front',5],
+['hangknee','Hanging Knee Raise','رفع ركب معلق','abs','bodyweight','hanglegraise','pullupbar','side',0],
+['decmach','Decline Machine Press','بنش نازل جهاز','chest','machine','benchpress','machine','iso',5],
+['smithinc','Smith Incline Press','بنش مايل سميث','chest','smith','inclinepress','smith','side',2.5],
+['cabrow1','Single-Arm Cable Row','سحب كابل دراع واحدة','back','cable','seatedrow','cable_low','side',2.5],
+['machrow','Machine Row','سحب جهاز','back','machine','seatedrow','machine','side',5],
+['machshrug','Shrug Machine','جهاز ترابيس','traps','machine','shrug','machine','front',5],
+['cabshrug','Cable Shrug','ترابيس كابل','traps','cable','shrug','cable_low','front',2.5],
+['cabfront','Cable Front Raise','رفرفة أمامي كابل','shoulders','cable','raise_side','cable_low','side',2.5],
+['cabreardelt','Cable Rear Delt Fly','رفرفة خلفي كابل','shoulders','cable','fly','cable_mid','front',2.5],
+['lpcalf','Leg Press Calf Raise','سمانة على الليج برس','calves','machine','legpress','legpress','side',5],
+['pendulum','Pendulum Squat','سكوات بندولم','quads','machine','squat','machine','side',5],
+['beltsquat','Belt Squat','سكوات حزام','quads','machine','squat','machine','iso',5],
+['pullthrough','Cable Pull-Through','بول ثرو كابل','glutes','cable','hinge','cable_low','side',2.5],
+['landminepress','Landmine Press','ضغط لاندمайн','shoulders','barbell','ohp','bar','side',2.5],
+['landminerow','Landmine Row','سحب لاندمайн','back','barbell','rowbent','bar','side',2.5],
+['trapbar','Trap Bar Deadlift','رفعة تراب بار','glutes','barbell','hinge','bar','side',5],
+['machcurl','Machine Biceps Curl','بايسبس جهاز','biceps','machine','curl','machine','side',2.5],
+['cabpush1','Single-Arm Cable Pushdown','ترايسبس كابل دراع واحدة','triceps','cable','pushdown','cable_high','side',2.5],
+['seateddip','Seated Dip Machine','جهاز ديب قاعد','triceps','machine','dips','machine','side',5],
+['pallof','Pallof Press','بالوف برس','abs','cable','stand','cable_mid','side',2.5],
+['revhyper','Reverse Hyperextension','هايبر عكسي','glutes','machine','hyper','machine','side',5],
+['glutekickmach','Glute Kickback Machine','جهاز رفسة خلفي','glutes','machine','backext','machine','side',5]
 ];
 
 /* legacy id aliases so old saved sessions still resolve */
