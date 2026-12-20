@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261220-011459-9b9feae6";</script>
+<script>window.BUILD="20261220-011908-954255b0";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2183,6 +2183,18 @@ function activePlan(){
   if(S.rx&&S.rx.days&&S.rx.days.length) return {days:S.rx.days,from:'coach'};
   return S.plan||null;
 }
+
+/* the target this exercise is chasing, for the plan list */
+function planNext(it){
+  try{
+    const tg=(S.tg&&S.tg[it.id])||null;
+    const t=(window.ENG&&ENG.nextTarget)?ENG.nextTarget(it.id,S.sessions,it,tg):null;
+    if(!t) return '';
+    if(t.w!=null) return ` · <b>${L('Next','التالي')}: ${t.w} kg × ${t.r}</b>`;
+    return ` · <b>${L('Next','التالي')}: ${t.r} ${it.unit==='sec'?L('sec','ثانية'):L('reps','عدة')}</b>`;
+  }catch(e){ return ''; }
+}
+
 function planDay(idx){
   const p=activePlan(); if(!p||!p.days||!p.days.length) return null;
   return p.days[idx%p.days.length];
@@ -2352,7 +2364,7 @@ function vPlan(){
       ${d.items.map(it=>{const ex=byId[it.id]||{};return `<button class="exrow" style="padding:8px 0;border-bottom:0;background:none"
           data-act="exsheet" data-id="${it.id}" data-day="${i}">${thumb(ex)}
           <span style="flex:1"><span class="nm">${esc(exName(ex))}</span>
-          <span class="sub">${it.sets} × ${it.reps} · ${mName(it.muscle)}</span></span>
+          <span class="sub">${it.sets} × ${it.reps}${it.repsTo?'-'+it.repsTo:''} · ${mName(it.muscle)}${planNext(it)}</span></span>
           <span class="chev">›</span></button>`;}).join('')}
     </div>`).join('')}
     <div class="sec"><h2>${L('Weekly sets per muscle','عدد المجموعات لكل عضلة')}</h2></div>
