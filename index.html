@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261220-011908-954255b0";</script>
+<script>window.BUILD="20261220-012103-ed44d8df";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2340,7 +2340,7 @@ function vPlanRx(){
         <span class="tiny faint">${d.rest?L('rest','راحة'):(d.items||[]).length+' '+L('exercises','تمرين')}</span></div>
       ${d.rest?'':`<div style="margin-top:6px">${(d.items||[]).map(it=>`<div class="kv" style="padding:3px 0">
         <span class="small">${esc(exName(byId[it.id]||{id:it.id,en:it.id,ar:it.id}))}</span>
-        <span class="num tiny">${it.sets} × ${it.reps?(it.reps+(it.repsTo?'-'+it.repsTo:'')):'max'}${it.unit==='sec'?'s':''}${it.load&&it.load.length?' · '+it.load.map(l=>l.w+'kg').join(' / '):''}</span></div>`).join('')}</div>`}
+        <span class="num tiny">${it.sets} × ${it.reps?(it.reps+(it.repsTo?'-'+it.repsTo:'')):'max'}${it.unit==='sec'?'s':''}${it.load&&it.load.length?' · '+it.load.map(l=>l.w+'kg').join(' / '):''}${planNext(it)}</span></div>`).join('')}</div>`}
     </div>`).join('')}
   </div>${waFooter()}`;
 }
