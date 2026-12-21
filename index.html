@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261221-230054-e3916a19";</script>
+<script>window.BUILD="20261221-230315-e28c8327";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2251,7 +2251,7 @@ function vToday(){
   /* a draft only owns the screen while it actually holds work from today;
      an empty or yesterday's draft never overrides the day the week is on */
   const dft=S.draft;
-  const draftLive=!!(dft&&dft.sets&&dft.sets.length&&(!dft.date||dft.date===todayStr()));
+  const draftLive=!!(dft&&((dft.sets&&dft.sets.length)||(dft.picked&&dft.date===todayStr()))&&(!dft.date||dft.date===todayStr()));
   const idx=draftLive?dft.dayIdx:nextDayIdx(), day=planDay(idx);
   const draft=draftFor(idx);
   const hasSets=draft&&draft.sets.length;
@@ -3928,7 +3928,7 @@ document.addEventListener('click',ev=>{
       ST.save(); R(); break; }
     case 'finish': finishSession(); break;
     case 'discard': s.draft=null; ST.save(); R(); break;
-    case 'startday': s.draft={date:V.todayStr(),dayIdx:parseInt(d.day,10),sets:[],startedAt:new Date().toISOString()};
+    case 'startday': s.draft={date:V.todayStr(),dayIdx:parseInt(d.day,10),sets:[],picked:true,startedAt:new Date().toISOString()};
       ST.save(); go('today'); break;
     case 'pickday': {
       /* the switcher follows the plan the client is on: his coach's days when he has one */
