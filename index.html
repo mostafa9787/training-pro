@@ -337,7 +337,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261220-012103-ed44d8df";</script>
+<script>window.BUILD="20261221-230054-e3916a19";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2248,7 +2248,11 @@ function pushCard(){
 function vToday(){
   const st=window.STORE.subState();
   if(!S.profile||!S.plan) return emptyPlan();
-  const idx=(S.draft&&S.draft.dayIdx!=null)?S.draft.dayIdx:nextDayIdx(), day=planDay(idx);
+  /* a draft only owns the screen while it actually holds work from today;
+     an empty or yesterday's draft never overrides the day the week is on */
+  const dft=S.draft;
+  const draftLive=!!(dft&&dft.sets&&dft.sets.length&&(!dft.date||dft.date===todayStr()));
+  const idx=draftLive?dft.dayIdx:nextDayIdx(), day=planDay(idx);
   const draft=draftFor(idx);
   const hasSets=draft&&draft.sets.length;
   const doneToday=S.sessions.filter(s=>s.date===todayStr());
@@ -3327,6 +3331,7 @@ function applyTheme(){
 }
 function render(){
   applyTheme();
+  try{ window.__dayStamp=window.__dayStamp||V.todayStr(); }catch(e){}
   const s=S(), st=ST.subState();
   if(!s.auth){
     document.getElementById('app').innerHTML=V.vAuthGate()+`<div class="timer" id="timerbar"></div>`;
@@ -3925,10 +3930,15 @@ document.addEventListener('click',ev=>{
     case 'discard': s.draft=null; ST.save(); R(); break;
     case 'startday': s.draft={date:V.todayStr(),dayIdx:parseInt(d.day,10),sets:[],startedAt:new Date().toISOString()};
       ST.save(); go('today'); break;
-    case 'pickday': openSheet(L('Pick a day','اختار يوم'),
-      (s.plan?s.plan.days:[]).map((dd,i)=>`<button class="opt ${dd.rest?'':''}" data-act="startday" data-day="${i}">
-        <span class="box">${i+1}</span><span><span class="t">${esc(V.dayName(dd))}</span>
-        <span class="d">${dd.rest?L('Rest','راحة'):dd.items.length+' '+L('exercises','تمرين')}</span></span></button>`).join('')); break;
+    case 'pickday': {
+      /* the switcher follows the plan the client is on: his coach's days when he has one */
+      const ap=V.activePlan()||{days:[]};
+      const cur=V.nextDayIdx();
+      openSheet(L('Pick a day','اختار يوم'),
+        (ap.days||[]).map((dd,i)=>`<button class="opt ${dd.rest?'':''}" data-act="startday" data-day="${i}">
+          <span class="box">${i+1}</span><span><span class="t">${esc(V.dayName(dd))}${i===cur?' ✓':''}</span>
+          <span class="d">${dd.rest?L('Rest','راحة'):(dd.items||[]).length+' '+L('exercises','تمرين')}</span></span></button>`).join(''));
+      break; }
     case 'swap': {
       const dayIdx=parseInt(d.day,10), plan=s.plan; if(!plan) break;
       const it=(plan.days[dayIdx].items||[]).find(x=>x.id===d.id); if(!it) break;
@@ -4532,7 +4542,19 @@ function checkBuild(){
 }
 try{ registerSw(); }catch(e){}
 try{ setTimeout(checkBuild,2500); setInterval(checkBuild,10*60*1000); }catch(e){}
-try{ document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible') checkBuild(); }); }catch(e){}
+try{ document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible') return;
+  checkBuild();
+  /* the day rolled over while the app sat in the background: redraw Today on the new day */
+  if(route==='today'&&window.__dayStamp&&window.__dayStamp!==V.todayStr()){ window.__dayStamp=V.todayStr(); if(!(S().draft&&S().draft.sets&&S().draft.sets.length)) R(); }
+}); }catch(e){}
+try{ setInterval(()=>{
+  if(route!=='today') return;
+  if(window.__dayStamp&&window.__dayStamp!==V.todayStr()){
+    window.__dayStamp=V.todayStr();
+    if(!(S().draft&&S().draft.sets&&S().draft.sets.length)) R();
+  }
+},60000); }catch(e){}
 try{ if(typeof window.addEventListener==='function') window.addEventListener('pageshow',()=>{ checkBuild(); }); }catch(e){}
 })();
 
