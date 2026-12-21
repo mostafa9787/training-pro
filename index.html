@@ -339,7 +339,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261221-231219-a58bb927";</script>
+<script>window.BUILD="20261221-232040-adb782f4";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1697,6 +1697,7 @@ const Sync={
       try{ await this.pullLog(); }catch(e){}
       try{ await this.loadMyNote(); }catch(e){}
       try{ await this.loadRx(); }catch(e){}
+      try{ await this.loadCoachDay(); }catch(e){}
       try{ await this.loadTg(); }catch(e){}
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
       save();
@@ -1910,6 +1911,9 @@ const Sync={
     try{ const r=await this.rest('subscriptions?select=*&user_id=eq.'+S.auth.user.id); S.sub=(r&&r[0])||null; save(); return S.sub; }
     catch(e){ return null; }
   },
+  async coachDayOf(uid){
+    try{ const r=await this.rest('coach_days?select=day_date,day_idx&user_id=eq.'+uid); return (r&&r[0])||null; }catch(e){ return null; }
+  },
   async coachClient(uid){
     const [prof,sess,bw,sub,notes,pays,logs]=await Promise.all([
       this.rest('profiles?select=*&user_id=eq.'+uid),
@@ -1924,17 +1928,25 @@ const Sync={
       sub:(sub&&sub[0])||null, note:(notes&&notes[0]&&notes[0].note)||'', payments:pays||[],
       logs:logs||[]};
   },
-  /* the coach sets the day a client is on; it outranks the client's own pick for today */
+  /* the coach sets the day a client is on; it outranks the client's own pick for today.
+     it lives in its own table so a client's profile push can never wipe it. */
   async setCoachDay(uid,dayIdx){
-    const rows=await this.rest('profiles?select=*&user_id=eq.'+uid);
-    const cur=(rows&&rows[0]&&rows[0].data)||{};
     const d=new Date();
     const t=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
-    const coachDay={date:t,dayIdx:dayIdx,at:new Date().toISOString()};
-    const data=Object.assign({},cur,{coachDay:coachDay});
-    await this.rest('profiles?user_id=eq.'+uid,{method:'PATCH',body:JSON.stringify({data:data,updated_at:new Date().toISOString()})});
-    if(S.auth&&S.auth.user.id===uid){ S.profile=Object.assign({},S.profile||{},{coachDay:coachDay}); save(); }
-    return coachDay;
+    await this.rest('coach_days',{method:'POST',body:JSON.stringify([{user_id:uid,day_date:t,day_idx:dayIdx,set_by:(S.auth&&S.auth.user.id)||null,updated_at:new Date().toISOString()}])});
+    if(S.auth&&S.auth.user.id===uid){ S.coachDay={date:t,dayIdx:dayIdx}; save(); }
+    return {date:t,dayIdx:dayIdx};
+  },
+  async loadCoachDay(){
+    if(!S.auth) return null;
+    try{
+      const r=await this.rest('coach_days?select=day_date,day_idx&user_id=eq.'+S.auth.user.id);
+      const row=(r&&r[0])||null;
+      const d=new Date();
+      const t=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+      S.coachDay=(row&&String(row.day_date)===t)?{date:t,dayIdx:row.day_idx}:null;
+      save(); return S.coachDay;
+    }catch(e){ return null; }
   },
   async saveCoachNote(uid,note){
     await this.rest('coach_notes',{method:'POST',body:JSON.stringify({user_id:uid,note:note||'',updated_at:new Date().toISOString()})});
@@ -2266,7 +2278,7 @@ function vToday(){
      an empty or yesterday's draft never overrides the day the week is on */
   const dft=S.draft;
   const draftLive=!!(dft&&((dft.sets&&dft.sets.length)||(dft.picked&&dft.date===todayStr()))&&(!dft.date||dft.date===todayStr()));
-  const ov=S.profile&&S.profile.coachDay;
+  const ov=(S.coachDay&&S.coachDay)||(S.profile&&S.profile.coachDay);
   const ovLive=!!(ov&&ov.date===todayStr()&&typeof ov.dayIdx==='number');
   const idx=ovLive?ov.dayIdx:(draftLive?dft.dayIdx:nextDayIdx()), day=planDay(idx);
   const draft=draftFor(idx);
@@ -3163,7 +3175,8 @@ function vCoach(d){
     ${(function(){
       const days=(plan&&plan.days)||[];
       if(!days.length) return '';
-      const ov=p.coachDay&&p.coachDay.date===todayStr()&&typeof p.coachDay.dayIdx==='number'?p.coachDay.dayIdx:null;
+      const cd=d.coachDay||null;
+      const ov=cd&&String(cd.day_date||cd.date||'').slice(0,10)===todayStr()&&typeof (cd.dayIdx!=null?cd.dayIdx:cd.day_idx)==='number'?(cd.dayIdx!=null?cd.dayIdx:cd.day_idx):null;
       const auto=(new Date().getDay()+1)%(days.length===7?7:days.length);
       const cur=ov!=null?Math.min(ov,days.length-1):Math.min(auto,days.length-1);
       return `<div class="card" style="margin-top:10px">
@@ -4049,7 +4062,7 @@ document.addEventListener('click',ev=>{
     case 'setclientday': {
       const i=parseInt(d.day,10);
       ST.Sync.setCoachDay(d.uid,i).then(()=>{
-        if(coachData&&coachData.profile){ const t=V.todayStr(); coachData.profile.coachDay={date:t,dayIdx:i}; }
+        if(coachData){ const t=V.todayStr(); coachData.coachDay={day_date:t,dayIdx:i}; }
         toast(L('Day set for him','اليوم اتحدد له'));
         R();
       }).catch(e=>toast(L('Could not set the day','معرفتش أحدد اليوم')));
@@ -4314,6 +4327,7 @@ async function openCoach(uid){
   try{
     const d=await ST.Sync.coachClient(uid); d.uid=uid;
     try{ d.rx=await ST.Sync.coachRx(uid); }catch(e){}
+    try{ d.coachDay=await ST.Sync.coachDayOf(uid); }catch(e){}
     coachData=d;
     if(!d.sub) coachData.sub=(adminRows||[]).find(x=>x.user_id===uid)||null;
     route='coach'; window.scrollTo(0,0); render();
