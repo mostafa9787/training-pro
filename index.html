@@ -234,9 +234,11 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 .obstep p.lead{color:var(--ink2);font-size:13.5px;margin-top:6px;line-height:1.45}
 .obnav{display:flex;gap:10px;margin-top:22px}
 .obnav .btn{flex:1}
-.opt{display:flex;align-items:center;gap:10px;padding:12px;border-radius:12px;border:1px solid var(--line2);
+.opt{display:flex;width:100%;box-sizing:border-box;align-items:center;gap:10px;padding:12px;border-radius:12px;border:1px solid var(--line2);-webkit-tap-highlight-color:transparent;cursor:pointer;transition:transform .06s ease,background .12s ease;
   background:var(--card2);margin-top:8px;width:100%;text-align:start}
 .opt.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 10%,var(--card2))}
+.opt:active,.opt.pressed{background:color-mix(in srgb,var(--acc) 18%,var(--card2));border-color:var(--acc);transform:scale(.985)}
+.opt:active *{pointer-events:none}
 .opt .t{font-size:14px;font-weight:650}
 .opt .d{font-size:11.5px;color:var(--ink3);margin-top:1px}
 .opt .box{width:20px;height:20px;border-radius:6px;border:1.5px solid var(--line2);display:grid;place-items:center;
@@ -337,7 +339,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261221-230315-e28c8327";</script>
+<script>window.BUILD="20261221-231219-a58bb927";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1922,6 +1924,18 @@ const Sync={
       sub:(sub&&sub[0])||null, note:(notes&&notes[0]&&notes[0].note)||'', payments:pays||[],
       logs:logs||[]};
   },
+  /* the coach sets the day a client is on; it outranks the client's own pick for today */
+  async setCoachDay(uid,dayIdx){
+    const rows=await this.rest('profiles?select=*&user_id=eq.'+uid);
+    const cur=(rows&&rows[0]&&rows[0].data)||{};
+    const d=new Date();
+    const t=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    const coachDay={date:t,dayIdx:dayIdx,at:new Date().toISOString()};
+    const data=Object.assign({},cur,{coachDay:coachDay});
+    await this.rest('profiles?user_id=eq.'+uid,{method:'PATCH',body:JSON.stringify({data:data,updated_at:new Date().toISOString()})});
+    if(S.auth&&S.auth.user.id===uid){ S.profile=Object.assign({},S.profile||{},{coachDay:coachDay}); save(); }
+    return coachDay;
+  },
   async saveCoachNote(uid,note){
     await this.rest('coach_notes',{method:'POST',body:JSON.stringify({user_id:uid,note:note||'',updated_at:new Date().toISOString()})});
   },
@@ -2252,7 +2266,9 @@ function vToday(){
      an empty or yesterday's draft never overrides the day the week is on */
   const dft=S.draft;
   const draftLive=!!(dft&&((dft.sets&&dft.sets.length)||(dft.picked&&dft.date===todayStr()))&&(!dft.date||dft.date===todayStr()));
-  const idx=draftLive?dft.dayIdx:nextDayIdx(), day=planDay(idx);
+  const ov=S.profile&&S.profile.coachDay;
+  const ovLive=!!(ov&&ov.date===todayStr()&&typeof ov.dayIdx==='number');
+  const idx=ovLive?ov.dayIdx:(draftLive?dft.dayIdx:nextDayIdx()), day=planDay(idx);
   const draft=draftFor(idx);
   const hasSets=draft&&draft.sets.length;
   const doneToday=S.sessions.filter(s=>s.date===todayStr());
@@ -3144,6 +3160,22 @@ function vCoach(d){
       <button class="btn sm" data-act="rxopen" data-uid="${esc(d.uid||'')}">${L('Write his plan','اكتب خطته')}</button>
       <button class="btn sm ghost" data-act="chatopen" data-uid="${esc(d.uid||'')}" data-coach="1">${L('Chat with him','كلّمه')}</button>
     </div>
+    ${(function(){
+      const days=(plan&&plan.days)||[];
+      if(!days.length) return '';
+      const ov=p.coachDay&&p.coachDay.date===todayStr()&&typeof p.coachDay.dayIdx==='number'?p.coachDay.dayIdx:null;
+      const auto=(new Date().getDay()+1)%(days.length===7?7:days.length);
+      const cur=ov!=null?Math.min(ov,days.length-1):Math.min(auto,days.length-1);
+      return `<div class="card" style="margin-top:10px">
+        <div class="between"><b>${L('Day he is on','اليوم اللي هو فيه')}</b>
+          <span class="chip ${ov!=null?'on':''}">${ov!=null?L('set by you','انت اللي محددها'):L('automatic','تلقائي')}</span></div>
+        <div class="tiny faint" style="margin-top:4px">${L('Now','دلوقتي')}: ${esc(days[cur].name||('Day '+(cur+1)))} · ${L('Day','يوم')} ${cur+1}/${days.length}</div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">
+          ${days.map((dd,i)=>`<button class="btn sm ${i===cur?'':'ghost'}" data-act="setclientday" data-uid="${esc(d.uid||'')}" data-day="${i}">${i+1}. ${esc(dd.name||('Day '+(i+1)))}</button>`).join('')}
+        </div>
+        <div class="tiny faint" style="margin-top:6px">${L('Your pick wins over his own for today.','اختيارك انت اللي بيمشي عليه النهاردة.')}</div>
+      </div>`;
+    })()}
     <div class="sec"><h2>${L('Plan','الخطة')}</h2><span class="tiny faint">${plan&&plan.days?plan.days.filter(x=>!x.rest).length+' '+L('training days','أيام تمرين'):'—'}</span></div>
     ${plan&&plan.days?plan.days.map((dd,i)=>`<div class="card" style="margin-bottom:8px">
       <div class="between"><b>${esc(dd.name||(L('Day','يوم')+' '+(i+1)))}</b><span class="tiny faint">${(dd.items||[]).length} ${L('exercises','تمرين')}</span></div>
@@ -3928,8 +3960,15 @@ document.addEventListener('click',ev=>{
       ST.save(); R(); break; }
     case 'finish': finishSession(); break;
     case 'discard': s.draft=null; ST.save(); R(); break;
-    case 'startday': s.draft={date:V.todayStr(),dayIdx:parseInt(d.day,10),sets:[],picked:true,startedAt:new Date().toISOString()};
-      ST.save(); go('today'); break;
+    case 'startday': {
+      s.draft={date:V.todayStr(),dayIdx:parseInt(d.day,10),sets:[],picked:true,startedAt:new Date().toISOString()};
+      ST.save();
+      /* the sheet must go: a day that changed underneath an open sheet looks like nothing happened */
+      closeSheet();
+      go('today');
+      const dd=V.planDay(parseInt(d.day,10));
+      if(dd) toast((dd.name||L('Day','يوم'))+' · '+L('ready to log','جاهز للتسجيل'));
+      break; }
     case 'pickday': {
       /* the switcher follows the plan the client is on: his coach's days when he has one */
       const ap=V.activePlan()||{days:[]};
@@ -4007,6 +4046,14 @@ document.addEventListener('click',ev=>{
         .catch(e=>toast(String(e&&e.message||e).slice(0,90)));
       break;
     }
+    case 'setclientday': {
+      const i=parseInt(d.day,10);
+      ST.Sync.setCoachDay(d.uid,i).then(()=>{
+        if(coachData&&coachData.profile){ const t=V.todayStr(); coachData.profile.coachDay={date:t,dayIdx:i}; }
+        toast(L('Day set for him','اليوم اتحدد له'));
+        R();
+      }).catch(e=>toast(L('Could not set the day','معرفتش أحدد اليوم')));
+      break; }
     case 'rxopen': openRx(d.uid); break;
     case 'coachsave': {
       const el=document.getElementById('coachnote');
