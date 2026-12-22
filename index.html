@@ -339,7 +339,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261221-232040-adb782f4";</script>
+<script>window.BUILD="20261222-232928-0601aaa5";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2116,7 +2116,13 @@ const n=v=>{const x=parseFloat(v);return isFinite(x)?x:0;};
 const mName=k=>{const m=MUSCLES.find(x=>x.k===k);return m?(L(m.en,m.ar)):k;};
 const eName=k=>{const e=EQUIP.find(x=>x.k===k);return e?(L(e.en,e.ar)):k;};
 const exName=ex=>ex?(L(ex.en,ex.ar)):L('Unknown','غير معروف');
-const dayName=d=>L(d.name,d.nameAr||d.name);
+/* a day must never render nameless: a plan written in the admin starts with blank
+   names, so fall back to its position in the plan */
+const dayName=(d,i)=>{
+  const nm=L((d&&d.name)||'',(d&&(d.nameAr||d.name))||'');
+  if(nm) return nm;
+  return (i==null?L('Day','يوم'):L('Day','يوم')+' '+(i+1));
+};
 const todayStr=()=>{const d=new Date(),p=x=>String(x).padStart(2,'0');
   return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate());};
 const fmtDate=s=>{ try{ const d=new Date(s+'T00:00:00'); return d.toLocaleDateString(S.settings.lang==='ar'?'ar-EG':'en-GB',{day:'numeric',month:'short'});}catch(e){return s;} };
@@ -2316,7 +2322,7 @@ function vToday(){
   }).join('');
   return `<div class="hero">
     <span class="kick">${L('Today','النهاردة')} · ${new Date().toLocaleDateString(S.settings.lang==='ar'?'ar-EG':'en-GB',{weekday:'long',day:'numeric',month:'long'})}</span>
-    <h1>${esc(dayName(day))}</h1>
+    <h1>${esc(dayName(day,idx))}</h1>
     <p>${S.rx?`<span class="chip on" style="margin-inline-end:6px">${L('Your coach\'s plan','خطة مدربك')}</span>`:''}${L('Day','يوم')} ${idx+1}/${(activePlan()||{days:[]}).days.length} · ${day.items.length} ${L('exercises','تمرين')}
       ${doneToday.length?` · ${L('already trained today','اتمرنت النهاردة خلاص')}`:''}</p>
     <div class="chips">
@@ -2391,7 +2397,7 @@ function vPlan(){
       <p class="note" style="margin-top:6px">${L('Swap or remove anything, then release it to the client.','غيّر أو شيل أي تمرين، وبعدها اعتمدها للعميل.')}</p></div>`:''}
     ${S.plan.days.map((d,i)=>`<div class="card ${d.rest?'':''}">
       <div class="between"><div><span class="kick">${L('Day','يوم')} ${i+1}</span>
-        <h3 class="h3" style="margin-top:2px">${esc(dayName(d))}</h3></div>
+        <h3 class="h3" style="margin-top:2px">${esc(dayName(d,i))}</h3></div>
         ${d.rest?'':`<button class="btn sm line" data-act="startday" data-day="${i}">${L('Start','ابدأ')}</button>`}</div>
       ${d.items.map(it=>{const ex=byId[it.id]||{};return `<button class="exrow" style="padding:8px 0;border-bottom:0;background:none"
           data-act="exsheet" data-id="${it.id}" data-day="${i}">${thumb(ex)}
@@ -3713,7 +3719,7 @@ let rxCtx=null;
 const RX_DAYS=7;
 function blankRx(){
   const names=[L('Day 1','يوم ١'),L('Day 2','يوم ٢'),L('Day 3','يوم ٣'),L('Day 4','يوم ٤'),L('Day 5','يوم ٥'),L('Day 6','يوم ٦'),L('Day 7','يوم ٧')];
-  return {days:names.map((n,i)=>({name:'',rest:false,items:[]}))};
+  return {days:names.map((n,i)=>({name:n,rest:false,items:[]}))};
 }
 
 /* ---------- chat: one thread per client ---------- */
@@ -3795,7 +3801,9 @@ async function openRx(uid){
     const row=await ST.Sync.coachRx(uid);
     const client=(adminRows||[]).find(x=>x.user_id===uid)||{};
     rxCtx={uid:uid,email:client.email||''};
-    window.__rx=row&&row.days&&row.days.length?{days:row.days}:blankRx();
+    window.__rx=row&&row.days&&row.days.length
+      ?{days:row.days.map((d,i)=>Object.assign({},d,{name:(d.name||'').trim()||(L('Day','يوم')+' '+(i+1))}))}
+      :blankRx();
     route='rx'; window.scrollTo(0,0); render();
   }catch(e){ toast(L('Could not load his plan','مش قادر أجيب خطته')); }
 }
@@ -3827,7 +3835,11 @@ function saveRxItem(exId){
 }
 function saveRx(){
   if(!rxCtx||!rxCtx.uid){ toast(L('No client selected','مفيش عميل محدد')); return; }
-  ST.Sync.saveRx(rxCtx.uid,{days:window.__rx.days,from:'coach'})
+  /* a day with no name is saved with its position as the name, so no plan in the
+     database can ever come back nameless */
+  const days=(window.__rx.days||[]).map((d,i)=>Object.assign({},d,{name:(d.name||'').trim()||(L('Day','يوم')+' '+(i+1))}));
+  window.__rx.days=days;
+  ST.Sync.saveRx(rxCtx.uid,{days:days,from:'coach'})
     .then(()=>{ toast(L('Plan saved. He sees it next time he opens the app.','الخطة اتحفظت. هيشوفها أول ما يفتح التطبيق.')); })
     .catch(e=>toast(String(e&&e.message||e).slice(0,90)));
 }
@@ -3980,7 +3992,7 @@ document.addEventListener('click',ev=>{
       closeSheet();
       go('today');
       const dd=V.planDay(parseInt(d.day,10));
-      if(dd) toast((dd.name||L('Day','يوم'))+' · '+L('ready to log','جاهز للتسجيل'));
+      if(dd) toast(V.dayName(dd,parseInt(d.day,10))+' · '+L('ready to log','جاهز للتسجيل'));
       break; }
     case 'pickday': {
       /* the switcher follows the plan the client is on: his coach's days when he has one */
@@ -3988,8 +4000,8 @@ document.addEventListener('click',ev=>{
       const cur=V.nextDayIdx();
       openSheet(L('Pick a day','اختار يوم'),
         (ap.days||[]).map((dd,i)=>`<button class="opt ${dd.rest?'':''}" data-act="startday" data-day="${i}">
-          <span class="box">${i+1}</span><span><span class="t">${esc(V.dayName(dd))}${i===cur?' ✓':''}</span>
-          <span class="d">${dd.rest?L('Rest','راحة'):(dd.items||[]).length+' '+L('exercises','تمرين')}</span></span></button>`).join(''));
+          <span class="box">${i+1}</span><span><span class="t">${esc(V.dayName(dd,i))}${i===cur?' ✓':''}</span>
+          <span class="d">${dd.rest?L('Rest','راحة'):((dd.items||[]).length?((dd.items||[]).length+' '+L('exercises','تمرين')):L('No exercises yet','مفيش تمارين لسه'))}</span></span></button>`).join(''));
       break; }
     case 'swap': {
       const dayIdx=parseInt(d.day,10), plan=s.plan; if(!plan) break;
