@@ -339,7 +339,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261223-160513-25995b84";</script>
+<script>window.BUILD="20261223-160828-fdf414b6";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -4149,10 +4149,11 @@ document.addEventListener('click',ev=>{
       const it=items[slot];
       const ex=D.byId[it.id]||{};
       const pat=window.ENG.pattern?ENG.pattern(it.id):'other';
-      const pref=(S.prefs||{})[pat+':'+ex.muscle]||null;
+      const stt=S();
+      const pref=(stt.prefs||{})[pat+':'+ex.muscle]||null;
       const opts=(window.ENG.equivalents?ENG.equivalents(it.id,pref&&pref.to):[]).slice(0,40);
       const usual=pref&&pref.to?pref.to:null;
-      const undone=(S.swaps||{})[dayIdx+':'+slot];
+      const undone=(stt.swaps||{})[dayIdx+':'+slot];
       openSheet(L('Swap exercise','غيّر التمرين'),
         `<p class="note" style="margin-bottom:8px">${L('Same movement, another tool. Sets and reps stay as your coach wrote them.','نفس الحركة بأداة تانية. المجموعات والتكرارات زي ما مدربك كاتبها.')}</p>`+
         (undone?`<button class="opt" data-act="unswap" data-day="${dayIdx}" data-slot="${slot}" style="margin-bottom:8px">
