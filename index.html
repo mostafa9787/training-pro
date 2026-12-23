@@ -339,7 +339,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261223-160042-cd29f783";</script>
+<script>window.BUILD="20261223-160513-25995b84";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1460,7 +1460,39 @@ function nextTarget(exId,sessions,item,lastTarget){
   return {w:topW,r:Math.min(hi,Math.max(lo,reps+1)),lo:lo,hi:hi,inc:inc,why:'add-rep'};
 }
 
-window.ENG={priceOf:px,nextTarget,defaultInc,INC_BY_EQ,SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,lastTrained,streak,sessionVolume,weeklyVolume,COMPOUND,num};
+
+/* ---------- movement pattern, for swapping like for like ---------- */
+const PAT=[
+ ['pushup',/push-?up/i],['dip',/\bdips?\b/i],['fly',/fly|crossover|pec deck|around the world/i],
+ ['pullup',/pull-?up|chin-?up/i],['pulldown',/pulldown|pull-?down/i],['row',/\brow\b|row machine|t-bar/i],
+ ['press',/press|bench|overhead press|arnold/i],['raise',/raise|lateral|front raise/i],
+ ['curl',/curl/i],['extension',/extension|pushdown|skull|kickback/i],['shrug',/shrug/i],
+ ['squat',/squat|hack|leg press|lunge|step-?up|bulgarian/i],['hinge',/deadlift|romanian|good morning|hip thrust|pull-?through|swing|hyperextension/i],
+ ['curlleg',/leg curl/i],['calf',/calf/i],['crunch',/crunch|sit-?up|leg raise|knee raise|rollout|toe-?to-?bar/i],
+ ['plank',/plank|dead bug|bird dog|pallof|twist/i],['carry',/carry|hang/i]];
+function pattern(exId){
+  const ex=(window.DATA.byId&&window.DATA.byId[exId])||{};
+  const nm=(ex.en||exId||'');
+  for(const [k,re] of PAT){ if(re.test(nm)) return k; }
+  return 'other';
+}
+/* the same movement in the same muscle, other equipment first, then the rest of the muscle */
+function equivalents(exId,prefTo){
+  const {LIB}=window.DATA;
+  const ex=(window.DATA.byId&&window.DATA.byId[exId])||{};
+  const pat=pattern(exId);
+  const list=LIB.filter(e=>e.id!==exId&&e.muscle===ex.muscle&&!e.retired);
+  const score=e=>{
+    let v=0;
+    if(pattern(e.id)===pat) v-=100;           // same movement pattern first
+    if(e.eq!==ex.eq) v-=20;                    // a different tool: that is what a swap is for
+    if(prefTo&&e.id===prefTo) v-=60;           // what this client usually picks
+    return v;
+  };
+  return list.map(e=>({e,v:score(e)})).sort((a,b)=>a.v-b.v||(a.e.en||'').localeCompare(b.e.en||'')).map(x=>x.e);
+}
+
+window.ENG={pattern,equivalents,priceOf:px,nextTarget,defaultInc,INC_BY_EQ,SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,lastTrained,streak,sessionVolume,weeklyVolume,COMPOUND,num};
 })();
 
 /* ============ Store: local state, legacy import, Supabase auth + sync ============ */
@@ -1700,6 +1732,8 @@ const Sync={
       try{ await this.loadMyNote(); }catch(e){}
       try{ await this.loadRx(); }catch(e){}
       try{ await this.loadCoachDay(); }catch(e){}
+      try{ await this.loadSwaps(); }catch(e){}
+      try{ await this.loadPrefs(); }catch(e){}
       try{ await this.loadTg(); }catch(e){}
       try{ await this.fixTg(); }catch(e){}
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
@@ -1960,6 +1994,38 @@ const Sync={
     if(S.auth&&S.auth.user.id===uid){ S.coachDay={date:t,dayIdx:dayIdx}; save(); }
     return {date:t,dayIdx:dayIdx};
   },
+  /* a swap is stored as an override on top of the coach's plan, so his plan stays intact */
+  async loadSwaps(){
+    if(!S.auth) return null;
+    try{
+      const rows=await this.rest('plan_swaps?select=day_idx,slot_idx,from_ex,to_ex&user_id=eq.'+S.auth.user.id);
+      const map={};
+      (rows||[]).forEach(r=>{ map[r.day_idx+':'+r.slot_idx]={from:r.from_ex,to:r.to_ex}; });
+      S.swaps=map; save(); return map;
+    }catch(e){ return null; }
+  },
+  async saveSwap(dayIdx,slotIdx,fromEx,toEx){
+    await this.rest('plan_swaps',{method:'POST',body:JSON.stringify([{user_id:S.auth.user.id,day_idx:dayIdx,slot_idx:slotIdx,from_ex:fromEx||null,to_ex:toEx,updated_at:new Date().toISOString()}])});
+    S.swaps=S.swaps||{}; S.swaps[dayIdx+':'+slotIdx]={from:fromEx,to:toEx}; save();
+  },
+  async clearSwap(dayIdx,slotIdx){
+    await this.rest('plan_swaps?user_id=eq.'+S.auth.user.id+'&day_idx=eq.'+dayIdx+'&slot_idx=eq.'+slotIdx,{method:'DELETE'});
+    if(S.swaps) delete S.swaps[dayIdx+':'+slotIdx];
+    save();
+  },
+  async loadPrefs(){
+    if(!S.auth) return null;
+    try{
+      const rows=await this.rest('ex_prefs?select=pattern,muscle,to_ex,from_ex&user_id=eq.'+S.auth.user.id);
+      const map={};
+      (rows||[]).forEach(r=>{ map[r.pattern+':'+r.muscle]={to:r.to_ex,from:r.from_ex}; });
+      S.prefs=map; save(); return map;
+    }catch(e){ return null; }
+  },
+  async savePref(pattern,muscle,toEx,fromEx){
+    await this.rest('ex_prefs',{method:'POST',body:JSON.stringify([{user_id:S.auth.user.id,pattern:pattern,muscle:muscle,to_ex:toEx,from_ex:fromEx||null,updated_at:new Date().toISOString()}])});
+    S.prefs=S.prefs||{}; S.prefs[pattern+':'+muscle]={to:toEx,from:fromEx}; save();
+  },
   async loadCoachDay(){
     if(!S.auth) return null;
     try{
@@ -2141,6 +2207,8 @@ const eName=k=>{const e=EQUIP.find(x=>x.k===k);return e?(L(e.en,e.ar)):k;};
 const exName=ex=>ex?(L(ex.en,ex.ar)):L('Unknown','غير معروف');
 /* a day must never render nameless: a plan written in the admin starts with blank
    names, so fall back to its position in the plan */
+/* 1 set, 2 sets - the count goes next to a noun in both languages */
+const plural=(n,one,many)=>(Number(n)===1?one:many);
 const dayName=(d,i)=>{
   const nm=L((d&&d.name)||'',(d&&(d.nameAr||d.name))||'');
   if(nm) return nm;
@@ -2234,9 +2302,23 @@ function vChat(){
 }
 
 function isCoach(){ const st=window.STORE.subState(); return !!(st&&st.isAdmin); }
+/* the swaps this client made sit on top of the plan; the plan underneath is untouched */
+function applySwaps(days){
+  const sw=S.swaps||{};
+  if(!days||!Object.keys(sw).length) return days;
+  return days.map((d,di)=>{
+    if(!d.items||!d.items.length) return d;
+    const items=d.items.map((it,si)=>{
+      const o=sw[di+':'+si];
+      if(o&&o.to&&(!o.from||o.from===it.id)) return Object.assign({},it,{id:o.to,swappedFrom:it.id});
+      return it;
+    });
+    return Object.assign({},d,{items:items});
+  });
+}
 function activePlan(){
-  if(S.rx&&S.rx.days&&S.rx.days.length) return {days:S.rx.days,from:'coach'};
-  return S.plan||null;
+  if(S.rx&&S.rx.days&&S.rx.days.length) return {days:applySwaps(S.rx.days),from:'coach'};
+  return S.plan?Object.assign({},S.plan,{days:applySwaps(S.plan.days)}):null;
 }
 
 /* the target this exercise is chasing, for the plan list */
@@ -2351,7 +2433,7 @@ function vToday(){
       ${doneToday.length?` · ${L('already trained today','اتمرنت النهاردة خلاص')}`:''}</p>
     <div class="chips">
       <span class="chip on">🔥 ${str.cur} ${L('day streak','يوم متواصل')}</span>
-      <span class="chip">${S.sessions.length} ${L('sessions','حصة')}</span>
+      <span class="chip">${S.sessions.length} ${S.sessions.length===1?L('session','حصة'):L('sessions','حصص')}</span>
       <span class="chip" data-act="tab" data-v="plan">${L('Week plan','خطة الأسبوع')} ›</span>
     </div></div>
   <div class="wrap">
@@ -2359,7 +2441,7 @@ function vToday(){
       <div class="between"><div><span class="kick">${L('Done today','خلصت النهاردة')}</span>
         <h3 class="h3" style="margin-top:2px">${esc(jd.name||L('Session','حصة'))}</h3></div>
         <span class="chip on">✓</span></div>
-      <p class="note" style="margin-top:6px">${jd.sets} ${L('sets','مجموعة')}${jd.best?` · ${L('top set','أعلى وزن')} ${jd.best} kg`:''}</p>
+      <p class="note" style="margin-top:6px">${jd.sets} ${jd.sets===1?L('set','مجموعة'):L('sets','مجموعات')}${jd.best?` · ${L('top set','أعلى وزن')} ${jd.best} kg`:''}</p>
       <button class="btn sm ghost" style="margin-top:8px" data-act="cleardone">${L('Back to the week','ارجع لخطة الأسبوع')}</button></div>`:''}
     ${coachNoteCard()}
     ${S.auth&&!isCoach()?`<div class="card" data-act="chatopen" data-uid="${esc(S.auth.user.id)}" style="cursor:pointer">
@@ -2418,14 +2500,14 @@ function vPlan(){
   if(!S.plan) return emptyPlan();
   const per=weekVolume(S.plan);
   return `<div class="hero"><span class="kick">${L('Your week','أسبوعك')}</span>
-    <h1>${S.plan.days.filter(d=>!d.rest).length} ${L('training days','أيام تمرين')}</h1>
+    <h1>${(activePlan()||{days:[]}).days.filter(d=>!d.rest).length} ${L('training days','أيام تمرين')}</h1>
     <p>${L('Built from your days, goal and equipment. Tap an exercise to swap it.','مبني على أيامك وهدفك والأدوات المتاحة. اضغط على أي تمرين لتغييره.')}</p></div>
   <div class="wrap">
     ${S.plan.reviewed===false?`<div class="card" style="border-color:color-mix(in srgb,var(--acc) 45%,transparent)">
       <div class="between"><b>${L('Draft - not released','مسودة - مش معتمدة')}</b>
         <button class="btn sm" data-act="release">${L('Release','اعتمد')}</button></div>
       <p class="note" style="margin-top:6px">${L('Swap or remove anything, then release it to the client.','غيّر أو شيل أي تمرين، وبعدها اعتمدها للعميل.')}</p></div>`:''}
-    ${S.plan.days.map((d,i)=>`<div class="card ${d.rest?'':''}">
+    ${(activePlan()||{days:[]}).days.map((d,i)=>`<div class="card ${d.rest?'':''}">
       <div class="between"><div><span class="kick">${L('Day','يوم')} ${i+1}</span>
         <h3 class="h3" style="margin-top:2px">${esc(dayName(d,i))}</h3></div>
         ${d.rest?'':`<button class="btn sm line" data-act="startday" data-day="${i}">${L('Start','ابدأ')}</button>`}</div>
@@ -4033,6 +4115,11 @@ document.addEventListener('click',ev=>{
       ST.save(); R(); break; }
     case 'finish': finishSession(); break;
     case 'cleardone': s.justDone=null; ST.save(); R(); break;
+    case 'unswap': {
+      const dayIdx=parseInt(d.day,10), slot=parseInt(d.slot,10);
+      ST.Sync.clearSwap(dayIdx,slot).then(()=>{ closeSheet(); R(); toast(L('Back to your coach\'s exercise','رجعت لتمرين مدربك')); })
+        .catch(()=>toast(L('Could not undo','معرفتش أرجّع')));
+      break; }
     case 'discard': s.draft=null; ST.save(); R(); break;
     case 'startday': {
       s.draft={date:V.todayStr(),dayIdx:parseInt(d.day,10),sets:[],picked:true,startedAt:new Date().toISOString()};
@@ -4053,16 +4140,38 @@ document.addEventListener('click',ev=>{
           <span class="d">${dd.rest?L('Rest','راحة'):((dd.items||[]).length?((dd.items||[]).length+' '+L('exercises','تمرين')):L('No exercises yet','مفيش تمارين لسه'))}</span></span></button>`).join(''));
       break; }
     case 'swap': {
-      const dayIdx=parseInt(d.day,10), plan=s.plan; if(!plan) break;
-      const it=(plan.days[dayIdx].items||[]).find(x=>x.id===d.id); if(!it) break;
-      const opts=D.LIB.filter(e=>e.muscle===it.muscle&&e.id!==it.id).slice(0,40);
-      openSheet(L('Swap exercise','غيّر التمرين'),opts.map(e=>`<button class="opt" data-act="doswap" data-id="${e.id}" data-old="${it.id}" data-day="${dayIdx}">
-        ${V.thumb(e)}<span><span class="t">${esc(V.exName(e))}</span><span class="d">${V.eName(e.eq)}</span></span></button>`).join(''));
+      /* works on whatever plan the client is actually following, coach's included.
+         the change is stored as an override, so his coach's plan stays as written. */
+      const dayIdx=parseInt(d.day,10);
+      const ap=V.activePlan(); if(!ap||!ap.days[dayIdx]) break;
+      const items=ap.days[dayIdx].items||[];
+      const slot=items.findIndex(x=>x.id===d.id); if(slot<0) break;
+      const it=items[slot];
+      const ex=D.byId[it.id]||{};
+      const pat=window.ENG.pattern?ENG.pattern(it.id):'other';
+      const pref=(S.prefs||{})[pat+':'+ex.muscle]||null;
+      const opts=(window.ENG.equivalents?ENG.equivalents(it.id,pref&&pref.to):[]).slice(0,40);
+      const usual=pref&&pref.to?pref.to:null;
+      const undone=(S.swaps||{})[dayIdx+':'+slot];
+      openSheet(L('Swap exercise','غيّر التمرين'),
+        `<p class="note" style="margin-bottom:8px">${L('Same movement, another tool. Sets and reps stay as your coach wrote them.','نفس الحركة بأداة تانية. المجموعات والتكرارات زي ما مدربك كاتبها.')}</p>`+
+        (undone?`<button class="opt" data-act="unswap" data-day="${dayIdx}" data-slot="${slot}" style="margin-bottom:8px">
+          <span class="box">↺</span><span><span class="t">${L('Back to your coach\'s exercise','ارجع لتمرين مدربك')}</span>
+          <span class="d">${esc(V.exName(D.byId[undone.from]||{id:undone.from,en:undone.from,ar:undone.from}))}</span></span></button>`:'')+
+        opts.map(e=>`<button class="opt ${usual===e.id?'on':''}" data-act="doswap" data-id="${e.id}" data-old="${it.id}" data-day="${dayIdx}" data-slot="${slot}">
+          ${V.thumb(e)}<span><span class="t">${esc(V.exName(e))}${usual===e.id?` <span class="tiny faint">· ${L('your usual','المعتاد ليك')}</span>`:''}</span>
+          <span class="d">${V.eName(e.eq)} · ${V.mName(e.muscle)}</span></span></button>`).join(''));
       break; }
     case 'doswap': {
-      const plan=s.plan; const it=(plan.days[parseInt(d.day,10)].items||[]).find(x=>x.id===d.old);
-      if(it){ it.id=d.id; it.muscle=(D.byId[d.id]||{}).muscle||it.muscle; }
-      ST.save(); closeSheet(); R(); toast(L('Exercise swapped','التمرين اتغيّر')); break; }
+      const dayIdx=parseInt(d.day,10), slot=parseInt(d.slot,10);
+      const oldEx=d.old, newEx=d.id;
+      const exOld=D.byId[oldEx]||{}, exNew=D.byId[newEx]||{};
+      Promise.all([
+        ST.Sync.saveSwap(dayIdx,slot,oldEx,newEx),
+        ST.Sync.savePref(window.ENG.pattern(oldEx),exOld.muscle||exNew.muscle,newEx,oldEx).catch(()=>{})
+      ]).then(()=>{ closeSheet(); R(); toast(L('Exercise swapped','التمرين اتغيّر')); })
+       .catch(e=>toast(L('Could not swap','معرفتش أغيّر')));
+      break; }
     case 'addtoday': {
       const idx=V.nextDayIdx(); const plan=s.plan; if(!plan) break;
       const ex=D.byId[d.id];
