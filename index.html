@@ -339,7 +339,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261222-232928-0601aaa5";</script>
+<script>window.BUILD="20261223-160042-cd29f783";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1454,6 +1454,8 @@ function nextTarget(exId,sessions,item,lastTarget){
   const reps=num(atTop[atTop.length-1].r);
   const held=lastTarget&&num(lastTarget.w)===topW?num(lastTarget.r):null;
   if(reps>=hi) return {w:Math.round((topW+inc)*100)/100,r:lo,lo:lo,hi:hi,inc:inc,why:'top-reached'};
+  /* missed the bottom of the range: the weight comes down a step, it does not hold */
+  if(reps<lo) return {w:topW>0?Math.max(0,Math.round((topW-inc)*100)/100):null,r:lo,lo:lo,hi:hi,inc:inc,why:'reduce'};
   if(held!=null&&reps<held) return {w:topW,r:held,lo:lo,hi:hi,inc:inc,why:'missed'};
   return {w:topW,r:Math.min(hi,Math.max(lo,reps+1)),lo:lo,hi:hi,inc:inc,why:'add-rep'};
 }
@@ -1699,6 +1701,7 @@ const Sync={
       try{ await this.loadRx(); }catch(e){}
       try{ await this.loadCoachDay(); }catch(e){}
       try{ await this.loadTg(); }catch(e){}
+      try{ await this.fixTg(); }catch(e){}
       S.sync={at:new Date().toISOString(),state:'ok',msg:''};
       save();
     }catch(e){ S.sync={at:S.sync.at,state:'error',msg:String(e.message||e).slice(0,120)}; save(); }
@@ -1851,6 +1854,26 @@ const Sync={
       (rows||[]).forEach(x=>{ map[x.exercise]={w:x.w==null?null:Number(x.w),r:Number(x.r),at:x.updated_at}; });
       S.tg=map; save();
     }catch(e){}
+  },
+  /* one-off repair: targets stored before the miss branch existed were computed with the
+     old rule (a weight that could not be done was kept and the reps raised). Recompute
+     every stored target from the client's real history, once. */
+  async fixTg(){
+    const VERSION=2;
+    S.settings=S.settings||{};
+    if(S.settings.tgVersion===VERSION) return;
+    const plan=(S.rx&&S.rx.days&&S.rx.days.length)?S.rx:(S.plan||{days:[]});
+    const days=plan.days||[];
+    const keys=Object.keys(S.tg||{});
+    const rows=[];
+    keys.forEach(id=>{
+      let item=null;
+      for(const d of days){ const f=(d.items||[]).find(x=>x.id===id); if(f){ item=f; break; } }
+      const t=window.ENG.nextTarget(id,S.sessions,item,null);
+      if(t&&(t.w!=null||t.r!=null)){ S.tg[id]={w:t.w,r:t.r,at:new Date().toISOString()}; rows.push({ex:id,w:t.w,r:t.r}); }
+    });
+    S.settings.tgVersion=VERSION; save();
+    if(rows.length) await this.saveTg(rows);
   },
   async saveTg(list){
     if(!S.auth||!list||!list.length) return;
@@ -2286,7 +2309,8 @@ function vToday(){
   const draftLive=!!(dft&&((dft.sets&&dft.sets.length)||(dft.picked&&dft.date===todayStr()))&&(!dft.date||dft.date===todayStr()));
   const ov=(S.coachDay&&S.coachDay)||(S.profile&&S.profile.coachDay);
   const ovLive=!!(ov&&ov.date===todayStr()&&typeof ov.dayIdx==='number');
-  const idx=ovLive?ov.dayIdx:(draftLive?dft.dayIdx:nextDayIdx()), day=planDay(idx);
+  const jd=(S.justDone&&S.justDone.date===todayStr())?S.justDone:null;
+  const idx=ovLive?ov.dayIdx:(draftLive?dft.dayIdx:(jd?jd.dayIdx:nextDayIdx())), day=planDay(idx);
   const draft=draftFor(idx);
   const hasSets=draft&&draft.sets.length;
   const doneToday=S.sessions.filter(s=>s.date===todayStr());
@@ -2331,6 +2355,12 @@ function vToday(){
       <span class="chip" data-act="tab" data-v="plan">${L('Week plan','خطة الأسبوع')} ›</span>
     </div></div>
   <div class="wrap">
+    ${jd?`<div class="card" style="border-color:color-mix(in srgb,var(--ok) 45%,transparent)">
+      <div class="between"><div><span class="kick">${L('Done today','خلصت النهاردة')}</span>
+        <h3 class="h3" style="margin-top:2px">${esc(jd.name||L('Session','حصة'))}</h3></div>
+        <span class="chip on">✓</span></div>
+      <p class="note" style="margin-top:6px">${jd.sets} ${L('sets','مجموعة')}${jd.best?` · ${L('top set','أعلى وزن')} ${jd.best} kg`:''}</p>
+      <button class="btn sm ghost" style="margin-top:8px" data-act="cleardone">${L('Back to the week','ارجع لخطة الأسبوع')}</button></div>`:''}
     ${coachNoteCard()}
     ${S.auth&&!isCoach()?`<div class="card" data-act="chatopen" data-uid="${esc(S.auth.user.id)}" style="cursor:pointer">
       <div class="between"><b>${L('Message your coach','كلّم مدربك')}</b><span class="chev">›</span></div>
@@ -3411,7 +3441,11 @@ function render(){
   renderTimer();
 }
 function R(){ const y=window.scrollY; render(); window.scrollTo(0,y); }
-function go(r){ route=r; window.scrollTo(0,0); render(); }
+function go(r){
+  /* the rest timer belongs to the day you are training: it never follows you to another screen */
+  if(r!=='today'&&TIMER.total){ clearInterval(TIMER.id); TIMER={left:0,total:0,id:null,label:''}; }
+  route=r; window.scrollTo(0,0); render();
+}
 function toast(msg){
   const old=document.querySelector('.toast'); if(old) old.remove();
   const el=document.createElement('div'); el.className='toast'; el.textContent=msg;
@@ -3435,7 +3469,15 @@ function closeSheet(){
 }
 
 /* ---------- timer ---------- */
+function restSec(it){
+  const a=Number(it&&it.rest), b=Number((S().settings||{}).rest);
+  if(isFinite(a)&&a>0) return a;
+  if(isFinite(b)&&b>0) return b;
+  return 90;
+}
 function startTimer(sec,label){
+  sec=Number(sec);
+  if(!isFinite(sec)||sec<=0) sec=restSec(null);
   TIMER.left=sec; TIMER.total=sec; TIMER.label=label||'';
   clearInterval(TIMER.id);
   TIMER.id=setInterval(()=>{
@@ -3454,6 +3496,7 @@ function beep(){
 }
 function renderTimer(){
   const el=document.getElementById('timerbar'); if(!el) return;
+  if(!isFinite(TIMER.left)||!isFinite(TIMER.total)){ TIMER={left:0,total:0,id:null,label:''}; el.innerHTML=''; return; }
   if(TIMER.left<=0&&!TIMER.total){ el.innerHTML=''; return; }
   if(TIMER.left<=0){ el.innerHTML=`<div class="timerin"><span class="t" style="color:var(--ok)">✓</span>
     <div style="flex:1"><div class="lbl">${L('Rest done','خلصت الراحة')}</div>
@@ -3610,7 +3653,7 @@ function saveSet(exId){
   ST.save(); ST.Sync.queue();
   const plan=V.planDay(dayIdx);
   const it=(plan.items||[]).find(x=>x.id===exId);
-  startTimer(it?it.rest:S().settings.rest, V.exName(D.byId[exId]));
+  startTimer(restSec(it), V.exName(D.byId[exId]));
   closeSheet(); R();
 }
 function finishSession(){
@@ -3621,7 +3664,12 @@ function finishSession(){
   const session={id:ST.uid(),date:d.date||V.todayStr(),dayIdx:d.dayIdx,name:day?day.name:'Session',sets:d.sets.slice()};
   s.sessions.unshift(session);
   if(s.sessions.length>400) s.sessions=s.sessions.slice(0,400);
-  s.draft=null; ST.save(); ST.Sync.queue(); R();
+  s.draft=null;
+  /* the screen keeps the day he just trained instead of jumping to whatever the week says */
+  s.justDone={date:session.date,dayIdx:session.dayIdx,name:session.name,sets:session.sets.length,
+    best:session.sets.reduce((m,x)=>Math.max(m,Number(x.w)||0),0)};
+  clearInterval(TIMER.id); TIMER={left:0,total:0,id:null,label:''};
+  ST.save(); ST.Sync.queue(); R();
   /* what each exercise chases next, from what he just did */
   try{
     const plan=V.planDay(session.dayIdx);
@@ -3984,6 +4032,7 @@ document.addEventListener('click',ev=>{
       if(idx>=0) dr.sets.splice(idx,1);
       ST.save(); R(); break; }
     case 'finish': finishSession(); break;
+    case 'cleardone': s.justDone=null; ST.save(); R(); break;
     case 'discard': s.draft=null; ST.save(); R(); break;
     case 'startday': {
       s.draft={date:V.todayStr(),dayIdx:parseInt(d.day,10),sets:[],picked:true,startedAt:new Date().toISOString()};
