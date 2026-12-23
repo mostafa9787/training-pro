@@ -345,7 +345,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261223-162040-568d967c";</script>
+<script>window.BUILD="20261223-162943-51586078";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -578,17 +578,17 @@ const FOODS=[
  {id:'eggplant',en:'Eggplant',ar:'باذنجان',role:'veg',k:25,p:1,c:6,f:0.2,price:15,prep:'easy'},
  /* Egyptian dishes a client actually eats. Composite dishes are estimates, so they carry approx:true
     and the portion a person really orders. */
- {id:'koshary',en:'Koshary (cooked)',ar:'كشري',role:'carb',k:140,p:5.5,c:25,f:3,price:60,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'plate',g:400}},
+ {id:'koshary',en:'Koshary (cooked)',ar:'كشري',role:'carb',k:140,p:5.5,c:25,f:3,price:60,occ:true,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'plate',g:400}},
  {id:'molokhia',en:'Molokhia (cooked)',ar:'ملوخية',role:'protein',k:60,p:3,c:5,f:3.5,price:50,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'bowl',g:250}},
- {id:'taameya',en:'Taameya (fried)',ar:'طعمية',role:'protein',k:300,p:13,c:22,f:18,price:90,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:30}},
- {id:'mahshi',en:'Mahshi (stuffed veg)',ar:'محشي',role:'carb',k:160,p:4,c:22,f:6,price:120,prep:'medium',approx:true,slots:['lunch','dinner'],portion:{label:'plate',g:350}},
- {id:'hawawshi',en:'Hawawshi',ar:'حواوشي',role:'protein',k:290,p:14,c:26,f:15,price:150,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:200}},
- {id:'besara',en:'Besara',ar:'بصارة',role:'protein',k:110,p:6,c:15,f:2.5,price:45,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'bowl',g:300}},
+ {id:'taameya',en:'Taameya (fried)',ar:'طعمية',role:'protein',k:300,p:13,c:22,f:18,price:90,occ:true,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:30}},
+ {id:'mahshi',en:'Mahshi (stuffed veg)',ar:'محشي',role:'carb',k:160,p:4,c:22,f:6,price:120,occ:true,prep:'medium',approx:true,slots:['lunch','dinner'],portion:{label:'plate',g:350}},
+ {id:'hawawshi',en:'Hawawshi',ar:'حواوشي',role:'protein',k:290,p:14,c:26,f:15,price:150,occ:true,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:200}},
+ {id:'besara',en:'Besara',ar:'بصارة',role:'protein',k:110,p:6,c:15,f:2.5,price:45,occ:true,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'bowl',g:300}},
  {id:'rozbelaban',en:'Rice pudding',ar:'رز بلبن',role:'carb',k:150,p:3.5,c:24,f:4.5,price:70,prep:'easy',approx:true,slots:['dinner','snack'],portion:{label:'cup',g:200}},
  {id:'shawarma',en:'Shawarma wrap',ar:'شاورما',role:'protein',k:230,p:14,c:20,f:10,price:220,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'wrap',g:250}},
- {id:'feteer',en:'Feteer meshaltet',ar:'فطير مشلتت',role:'carb',k:330,p:6,c:40,f:16,price:120,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:150}},
- {id:'kebda',en:'Kebda eskandarani',ar:'كبدة إسكندراني',role:'protein',k:200,p:14,c:20,f:8,price:180,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'sandwich',g:200}},
- {id:'sogok',en:'Sogok (sausage)',ar:'سجق',role:'protein',k:300,p:14,c:6,f:25,price:200,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:40}}
+ {id:'feteer',en:'Feteer meshaltet',ar:'فطير مشلتت',role:'carb',k:330,p:6,c:40,f:16,price:120,occ:true,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:150}},
+ {id:'kebda',en:'Kebda eskandarani',ar:'كبدة إسكندراني',role:'protein',k:200,p:14,c:20,f:8,price:180,occ:true,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'sandwich',g:200}},
+ {id:'sogok',en:'Sogok (sausage)',ar:'سجق',role:'protein',k:300,p:14,c:6,f:25,price:200,occ:true,prep:'easy',approx:true,slots:['lunch','dinner'],portion:{label:'piece',g:40}}
 ];
 
 const PLANS=[
@@ -967,7 +967,7 @@ const ROLE_KEY={protein:'p',carb:'c',fat:'f',veg:'v'};
 const IN_TPL=new Set();
 Object.keys(EGY).forEach(k=>['p','c','f','v','fr'].forEach(kk=>(EGY[k][kk]||[]).forEach(id=>IN_TPL.add(id))));
 const slotPool=(slot,key)=>((EGY[slot]&&EGY[slot][key])||[]).map(food).filter(Boolean)
-  .concat(FOODS.filter(f=>!IN_TPL.has(f.id)&&Array.isArray(f.slots)&&f.slots.includes(slot)&&ROLE_KEY[f.role]===key));
+  .concat(FOODS.filter(f=>!f.occ&&!IN_TPL.has(f.id)&&Array.isArray(f.slots)&&f.slots.includes(slot)&&ROLE_KEY[f.role]===key));
 /* ---- food prices: one editable table, one date stamp ---- */
 const px=f=>{ const o=window.DATA.PRICES; const v=o&&o[f.id]; return (v==null||!isFinite(v)||v<=0)?f.price:v; };
 const costOf=(f,g)=>px(f)*(g/1000);
@@ -981,9 +981,9 @@ const catOf=f=>CAT[f.id]||'other';
 /* grams one food may take in a single meal: nobody eats 250g of bread or 200g of dry lentils */
 const PORT={
   foul:[60,120], lentils:[60,120], chickpeas:[70,130], beans:[70,130],
-  chicken:[150,300], breast:[150,250], thigh:[150,250], beef:[120,200], minced:[120,200], liver:[120,180],
-  tilapia:[150,250], sardine:[60,120], tuna:[80,160], egg:[50,150],
-  milk:[200,350], yogurt:[150,300], cottage:[100,200], whitecheese:[40,90],
+  chicken:[150,300], breast:[150,300], thigh:[150,280], beef:[120,220], minced:[120,200], liver:[120,180],
+  tilapia:[150,280], sardine:[60,150], tuna:[80,200], egg:[50,200],
+  milk:[200,350], yogurt:[150,300], cottage:[100,250], whitecheese:[40,90],
   rice:[60,150], pasta:[60,150], baladi:[50,150], fino:[50,120], oats:[50,100],
   potato:[150,300], sweetpotato:[150,300], bulgur:[60,130], flour:[60,120],
   banana:[100,200], dates:[30,60], orange:[150,250], apple:[120,200],
@@ -997,7 +997,13 @@ const PORT={
 const DAYMAX={oil:30,oliveoil:15,ghee:15,tahini:35,peanut:35,peanutbutter:15,baladi:150,fino:120};
 const LIM=f=>PORT[f.id]||[0,400];
 const clampG=(f,g)=>Math.max(LIM(f)[0],Math.min(LIM(f)[1],g));
-const MAXSHARE=0.34;   // no single food carries more than this share of the day's protein
+const MAXSHARE=0.34;   // plant protein: no single food carries more than this share of the day's protein
+const MAXSHARE_ANIMAL=0.50;   // one animal protein may carry half the day
+/* restaurant-style dishes: real Egyptian food, but never the staple of a daily plan */
+const isOcc=f=>!!(f&&f.occ);
+/* lean enough to close a protein gap without spending the calorie budget: under 1000 kcal per 100 g protein */
+const isLean=f=>!!f&&f.role==='protein'&&!f.premium&&!f.occ&&(f.k/f.p)<=1000;
+const LEAN_LIST=['tuna','breast','tilapia','chicken','beef','thigh','sardine','cottage','egg'];
 
 function pickProtein(ids,catUse,foodUse,seed){
   const cands=ids.map(food).filter(f=>f&&!f.premium);
@@ -1033,11 +1039,16 @@ function egyptDay(nut,profile,seed){
   const vegPick=(list,i)=>list.filter(Boolean)[(sd+i)%Math.max(1,list.length)];
   /* one piece of fruit and a glass of milk at breakfast: rotated, fixed portion, taken off the meal's targets */
   const FRUIT_G={banana:120,orange:200,dates:40,apple:150};
-  const extrasFor=(tpl,i)=>{
+  /* the fruit and the glass of milk are a habit, not a fixed cost: on a small meal they take
+     half the budget before the protein is placed, so they shrink with the meal */
+  const extrasFor=(tpl,i,mealK)=>{
     const out=[];
+    const tight=(mealK||900)<560;
     if(tpl.fr){ const fl=tpl.fr.map(food).filter(Boolean);
-      if(fl.length){ const fx=fl[(sd+i)%fl.length]; out.push({f:fx,g:FRUIT_G[fx.id]||100}); } }
-    if(tpl.milk){ const mf=food('milk'); if(mf) out.push({f:mf,g:250}); }
+      if(fl.length){ const fx=fl[(sd+i)%fl.length];
+        out.push({f:fx,g:Math.round((FRUIT_G[fx.id]||100)*(tight?0.7:1)/10)*10}); } }
+    if(tpl.milk){ const mf=food('milk'); if(mf&&!tight) out.push({f:mf,g:250});
+      else if(mf) out.push({f:mf,g:150}); }
     return out;
   };
 
@@ -1045,25 +1056,29 @@ function egyptDay(nut,profile,seed){
   const solveMeal=(slot,mealP,mealK,mealF,i)=>{
     const tpl=EGY[slot];
     const TP=slotPool(slot,'p'), TC=slotPool(slot,'c'), TF=slotPool(slot,'f'), TV=slotPool(slot,'v');
-    const pAll=TP.filter(f=>f&&!f.premium);
-    const pRank=pAll.map(f=>({f,s:px(f)/f.p*(1+0.7*(catUse[catOf(f)]||0))})).sort((a,b)=>a.s-b.s);
+    const pAll=TP.filter(f=>f&&!f.premium&&!f.occ);
+    /* a cut buys protein with calories, so rank by calories per gram of protein there;
+       otherwise price per gram of protein stays the rule */
+    const leanGoal=(profile&&(profile.goal==='cut'||profile.goal==='recomp'))||nut.goal==='cut'||nut.goal==='recomp';
+    const pScore=f=>leanGoal?((f.k/f.p)+(px(f)/f.p)*0.6):(px(f)/f.p);
+    const pRank=pAll.map(f=>({f,s:pScore(f)*(1+0.7*(catUse[catOf(f)]||0))})).sort((a,b)=>a.s-b.s);
     const pPool=pRank.slice(0,3).map(x=>x.f);
     const rot=(sd+i)%Math.max(1,pPool.length);
     let pf=pPool[rot]||pRank[0].f;
     if(pf&&pf.p/100*LIM(pf)[0]>mealP*1.6&&pPool.length>1) pf=pPool[(rot+1)%pPool.length];
 
-    const cAll=TC.filter(Boolean);
+    const cAll=TC.filter(f=>f&&!f.occ);
     const cRank=cAll.map(f=>({f,s:px(f)/f.k*(foodUse[f.id]?1.4:1)})).sort((a,b)=>a.s-b.s);
     const cPool=cRank.slice(0,3).map(x=>x.f);
     const cCands=cPool.concat(cRank.slice(3,5).map(x=>x.f));
-    const fAll=TF.filter(Boolean);
+    const fAll=TF.filter(f=>f&&!f.occ);
     const fRank=fAll.map(f=>({f,s:px(f)/f.f})).sort((a,b)=>a.s-b.s).map(x=>x.f);
     const fCands=(slot==='breakfast'&&fRank.length)
       ? [fRank[(sd+i)%fRank.length]]
       : fRank.slice(0,2).concat([null]);
     const vf=vegPick(TV,i);
     const vegG=vf?150:0;
-    const extras=extrasFor(tpl,i);
+    const extras=extrasFor(tpl,i,mealK);
     const exK=extras.reduce((a,x)=>a+x.f.k*x.g/100,0), exP=extras.reduce((a,x)=>a+x.f.p*x.g/100,0),
           exF=extras.reduce((a,x)=>a+x.f.f*x.g/100,0);
     const vegK=(vf?vf.k*vegG/100:0)+exK, vegP=(vf?vf.p*vegG/100:0)+exP, vegF=(vf?vf.f*vegG/100:0)+exF;
@@ -1088,10 +1103,28 @@ function egyptDay(nut,profile,seed){
         }
         pg=r5(pg,pf.id==='egg'?50:5);
         fg=r5(fg,5);
+
+        /* a second protein in the same meal: the first one hit its portion ceiling and the
+           meal is still short, which is what a 150 g target does to a 120 g bowl of foul */
+        let p2=null,p2g=0;
+        const shortP=mealP-(pf.p*pg/100+cf.p*cg/100+vegP);
+        if(shortP>5){
+          const alt=pPool.filter(x=>x.id!==pf.id&&!foodUse[x.id])
+            .concat(pPool.filter(x=>x.id!==pf.id))
+            .map(x=>({f:x,g:clampG(x,shortP/(x.p/100))}))
+            .filter(x=>x.f.p*x.g/100>=Math.min(shortP*0.6,6))
+            .sort((a,b)=>Math.abs(shortP-a.f.p*a.g/100)-Math.abs(shortP-b.f.p*b.g/100))[0];
+          if(alt){ p2=alt.f; p2g=r5(alt.g,p2.id==='egg'?50:5); }
+        }
+        if(p2){
+          cg=Math.max(LIM(cf)[0],Math.min(LIM(cf)[1],
+            (mealK-pf.k*pg/100-p2.k*p2g/100-(ff?ff.k*fg/100:0)-vegK)/(cf.k/100)));
+        }
         cg=r5(cg,['baladi','fino','rice','pasta','bulgur','oats','flour'].includes(cf.id)?25:50);
 
         const items=[];
         if(pg>0) items.push({f:pf,g:pg});
+        if(p2&&p2g>0) items.push({f:p2,g:p2g});
         if(cg>0) items.push({f:cf,g:cg});
         if(fg>0&&ff) items.push({f:ff,g:fg});
         if(vf) items.push({f:vf,g:vegG});
@@ -1158,9 +1191,10 @@ function egyptDay(nut,profile,seed){
     let trimmed=false;
     for(const id of ids){
       if(t.p<=0) break;
-      if(t.byFood[id]/t.p<=MAXSHARE) break;
       const f=food(id);
-      const maxG=Math.floor((t.p*MAXSHARE)/(f.p/100)/5)*5;
+      const capShare=(catOf(f)==='legume'||catOf(f)==='other')?MAXSHARE:MAXSHARE_ANIMAL;
+      if(t.byFood[id]/t.p<=capShare) break;
+      const maxG=Math.floor((t.p*capShare)/(f.p/100)/5)*5;
       let done=false;
       meals.forEach(m=>m.items.forEach(it=>{
         if(done||it.f.id!==id) return;
@@ -1236,12 +1270,74 @@ function egyptDay(nut,profile,seed){
     }
   }
 
+  /* protein is the promise. trade non-protein calories for lean protein until the day is within 2%,
+     because a cut client handed 109 g against a 150 g target has been given a wrong plan.
+     it runs twice: once before the calorie trim and once after it, because trimming carbs takes
+     protein with it (bread, lentils, rice all carry some) and the second pass puts it back. */
+  const proteinRescue=()=>{
+    for(let pass=0;pass<10;pass++){
+      const t=sum();
+      const gap=nut.protein-t.p;
+      if(gap<=Math.max(1,nut.protein*0.01)) break;
+      const m=meals.slice().sort((a,b)=>
+        (nut.protein*b.share/100-b.totals.p)-(nut.protein*a.share/100-a.totals.p))[0];
+      if(!m) break;
+      const pool=slotPool(m.slot,'p').filter(isLean);
+      const cands=m.items.filter(it=>isLean(it.f)).map(it=>it.f)
+        .concat(pool, LEAN_LIST.map(food).filter(Boolean).filter(f=>!pool.some(x=>x.id===f.id)));
+      let moved=false;
+      for(const f of cands){
+        if(!f) continue;
+        const ex=m.items.find(it=>it.f.id===f.id);
+        const cur=ex?ex.g:0;
+        const cap=Math.min(Math.round(LIM(f)[1]*1.2/5)*5,400);
+        const addG=Math.min(Math.ceil(gap/(f.p/100)/5)*5,cap-cur);
+        if(addG<5) continue;
+        const addK=addG*f.k/100;
+      const fatOverNow=(nut.fat-sum().f)<0;
+        /* pay for the protein out of the day's non-protein calories: bread and rice first,
+           then the piece of fruit, then the fat - nobody's plan breaks because the banana got smaller */
+        const fund=[];
+        meals.forEach(mm=>mm.items.forEach(it=>{
+          if(it.f.role==='protein') return;
+          const fruit=FRUITS.has(it.f.id);
+          const floor=it.f.role==='fat'?Math.max(5,LIM(it.f)[0]):(fruit?Math.round(it.g*0.6/10)*10:25);
+          const step=it.f.role==='fat'?5:(fruit?10:25);
+          fund.push({mm,it,floor,step,rank:it.f.role==='carb'&&!fruit?0:(fruit?1:2)});
+        }));
+        fund.sort((a,b)=>a.rank-b.rank);
+        let room=0;
+        fund.forEach(({it,floor})=>{ room+=Math.max(0,(it.g-floor)*it.f.k/100); });
+        /* exhausted case: fat is already over target and the carbs are on the floor, so there is
+         nothing left to trade. let this one lean protein go 50 g past its ceiling and take the
+         small calorie overshoot - a woman cutting 6% short on protein is the worse outcome. */
+      if(room+35<addK&&addG>=5&&cur<cap+50){
+        const exLoose=Math.min(50,cap+50-cur,Math.ceil(gap/(f.p/100)/5)*5);
+        if(exLoose>=5){ if(ex) ex.g=cur+exLoose; else m.items.push({f,g:exLoose}); moved=true; break; }
+      }
+      if(room+35<addK) continue;
+        let left=addK;
+        fund.forEach(({mm,it,floor,step})=>{
+          if(left<=0) return;
+          const g=Math.max(floor,Math.min(it.g,r5(it.g-left/(it.f.k/100),step)));
+          const cutK=(it.g-g)*it.f.k/100;
+          if(g!==it.g) setG(mm,it,g);
+          left-=cutK;
+        });
+        if(ex) ex.g=cur+addG; else m.items.push({f,g:addG});
+        moved=true; break;
+      }
+      if(!moved) break;
+    }
+  };
+  proteinRescue();
   // 4. trim if the minimum portions pushed the day over the target (cut profiles live here)
   for(let pass=0;pass<4;pass++){
     const t=sum();
     const over=t.k-nut.kcal;
     if(over<=40) break;
-    const groups=[['carb',0.5,25],['fat',0.5,5],['protein',0.7,5]];
+    let groups=[['carb',0.5,25],['fat',0.5,5],['protein',0.7,5]];
+    if(sum().p<nut.protein*1.02) groups=groups.filter(g=>g[0]!=='protein');
     for(const [role,floorK,step] of groups){
       let left=sum().k-nut.kcal;
       if(left<=40) break;
@@ -1250,7 +1346,8 @@ function egyptDay(nut,profile,seed){
       if(!its.length) continue;
       const per=left/its.length;
       its.forEach(({m,it})=>{
-        const floor=Math.max(step,LIM(it.f)[0]*floorK);
+        /* a portion minimum is a habit, not a wall: carbs may go to 25 g to land the day */
+        const floor=(role==='carb')?25:Math.max(step,LIM(it.f)[0]*floorK);
         const want=r5(it.g-per/(it.f.k/100),step);
         const g=Math.max(floor,Math.min(it.g,want));
         if(g!==it.g) setG(m,it,g);
@@ -1259,7 +1356,11 @@ function egyptDay(nut,profile,seed){
   }
 
   // cost guard: a varied week is worth money, but not an unlimited amount of it
+  const cutGoal=!!(profile&&(profile.goal==='cut'||profile.goal==='recomp'));
   for(let pass=0;pass<2;pass++){
+    /* on a cut the lean protein is the whole point of the plan: trading it for foul to save
+       40 EGP a day is how a client ends up 30 g short. the budget note lives in the food list. */
+    if(cutGoal) break;
     const t0=sum();
     if(t0.cost<=88) break;
     const ranked=meals.map(m=>({m,c:m.items.reduce((a,x)=>a+costOf(x.f,x.g),0)})).sort((a,b)=>b.c-a.c);
@@ -1270,7 +1371,10 @@ function egyptDay(nut,profile,seed){
       const cur=m.items.find(it=>it.f.role==='protein');
       if(!cheap||!cur||cheap.id===cur.f.id) continue;
       const i=order.indexOf(m.slot);
+      const before=meals[i], beforeP=sum().p;
       meals[i]=solveMeal(m.slot,nut.protein*shares[i],nut.kcal*shares[i],nut.fat*shares[i],i);
+      /* a cheaper protein is not cheaper if it takes the day back under its protein target */
+      if(sum().p<nut.protein*0.99||sum().k>nut.kcal*1.03){ meals[i]=before; continue; }
       done=true; break;
     }
     if(!done) break;
@@ -1332,6 +1436,35 @@ function egyptDay(nut,profile,seed){
     else host.items.push({f:side,g});
     host.items.forEach(it=>{ foodUse[it.f.id]=(foodUse[it.f.id]||0)+1; });
   }
+
+  proteinRescue();
+  /* last word on calories: the rescue can leave the day a little over, so shave carbs and fat
+     (never protein) until it is inside 2% */
+  for(let pass=0;pass<4;pass++){
+    const t=sum(); const over=t.k-nut.kcal;
+    if(over<=Math.max(25,nut.kcal*0.02)) break;
+    let left=over;
+    const pool=[];
+    meals.forEach(mm=>mm.items.forEach(it=>{
+      if(it.f.role==='protein') return;
+      const fruit=FRUITS.has(it.f.id);
+      const floor=it.f.role==='fat'?Math.max(5,LIM(it.f)[0]):(fruit?Math.round(it.g*0.6/10)*10:25);
+      pool.push({mm,it,floor,rank:it.f.role==='carb'&&!fruit?0:(fruit?1:2)});
+    }));
+    pool.sort((a,b)=>a.rank-b.rank);
+    if(!pool.length) break;
+    for(const {mm,it,floor} of pool){
+      if(left<=0) break;
+      const step=it.f.role==='fat'?5:(FRUITS.has(it.f.id)?10:25);
+      const g=Math.max(floor,Math.min(it.g,r5(it.g-left/(it.f.k/100),step)));
+      const cutK=(it.g-g)*it.f.k/100;
+      if(g!==it.g) setG(mm,it,g);
+      left-=cutK;
+    }
+    if(left>=over-1) break;
+  }
+
+  proteinRescue();
 
   const tot=sum();
   const shaped=meals.map(m=>{
