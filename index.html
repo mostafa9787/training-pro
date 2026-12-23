@@ -345,7 +345,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261223-161218-0dd1b6d7";</script>
+<script>window.BUILD="20261223-161502-4fae2353";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -2538,7 +2538,7 @@ function vToday(){
           ${prs?` · PR ${prs.one}kg`:''}</span></span>
         <span class="chev">›</span></button>
       <div class="sets">
-        ${prev.length?`<div class="prevhint">${L('Last time','آخر مرة')}: ${prev.map(p=>`${p.w}×${p.r}`).join(' · ')}${nextTxt?` · <b>${nextTxt}</b>`:''}</div>`:''}
+        ${(prev.length||startW)?`<div class="prevhint">${prev.length?`${L('Last time','آخر مرة')}: ${prev.map(p=>`${p.w}×${p.r}`).join(' · ')}`:''}${nextTxt?`${prev.length?' · ':''}<b>${nextTxt}</b>`:''}</div>`:''}
         ${rows?`<div class="setlbl"><span>#</span><span>${L('Weight','الوزن')}</span><span>${L('Reps','العدة')}</span><span>RPE</span><span></span></div>${rows}`:''}
         <button class="addset" data-act="addset" data-ex="${it.id}" data-day="${idx}">
           ${logged.length?L('Add set','أضف مجموعة'):L('Log first set','سجّل أول مجموعة')}</button>
