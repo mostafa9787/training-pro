@@ -335,11 +335,17 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 .slidehead{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .slideprice{font-size:40px;font-weight:800;letter-spacing:-1px;margin-top:6px;line-height:1}
 .slideprice small{font-size:15px;font-weight:600;opacity:.7}
+
+/* the weekday picker: seven chips that never overlap */
+.daypick{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.daychip{flex:0 0 auto;min-width:52px;padding:9px 10px;border-radius:10px;border:1px solid var(--line2);
+  background:var(--card2);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer}
+.daychip.on{border-color:var(--acc);background:color-mix(in srgb,var(--acc) 16%,var(--card2));color:var(--acc)}
 </style>
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261223-160828-fdf414b6";</script>
+<script>window.BUILD="20261223-161218-0dd1b6d7";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1492,7 +1498,78 @@ function equivalents(exId,prefTo){
   return list.map(e=>({e,v:score(e)})).sort((a,b)=>a.v-b.v||(a.e.en||'').localeCompare(b.e.en||'')).map(x=>x.e);
 }
 
-window.ENG={pattern,equivalents,priceOf:px,nextTarget,defaultInc,INC_BY_EQ,SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,lastTrained,streak,sessionVolume,weeklyVolume,COMPOUND,num};
+
+/* ---------- starting weights ----------
+   Four anchor lifts, asked at signup, give every other exercise a first weight.
+   Without anchors, a fraction of bodyweight does the job. Every number is a
+   starting point the first logged set corrects. */
+const ANCHORS={bench:'chest',squat:'quads',row:'back',ohp:'shoulders'};
+const BW_FRAC={m:{bench:0.75,squat:1.0,row:0.6,ohp:0.45},f:{bench:0.45,squat:0.65,row:0.4,ohp:0.28}};
+const FAM={
+ bench:{'barbell':1,'smith':0.95,'machine':0.95,'dumbbell':0.45,'cable':0.5},
+ row:{'barbell':1,'dumbbell':0.45,'cable':0.9,'machine':0.9,'bodyweight':0},
+ squat:{'barbell':1,'smith':0.95,'machine':2.0,'dumbbell':0.3,'cable':0.3},
+ ohp:{'barbell':1,'dumbbell':0.42,'machine':0.95,'cable':0.4}
+};
+function anchorOf(profile){
+  const w=num(profile&&profile.weight,75), sex=profile&&profile.sex==='f'?'f':'m';
+  const out={};
+  Object.keys(ANCHORS).forEach(k=>{
+    const v=num(profile&&profile[k],0);
+    out[k]=v>0?v:Math.round(w*BW_FRAC[sex][k]/2.5)*2.5;
+  });
+  return out;
+}
+function roundStep(v,eq){
+  if(!isFinite(v)||v<=0) return null;
+  const step=(eq==='dumbbell')?2:(eq==='machine'||eq==='cable'||eq==='barbell'||eq==='smith')?2.5:2.5;
+  return Math.max(step,Math.round(v/step)*step);
+}
+/* the first weight to try on an exercise, from the anchors and the movement it belongs to */
+function startWeight(exId,profile){
+  const ex=(window.DATA.byId&&window.DATA.byId[exId])||{};
+  const eq=ex.eq||'barbell', mus=ex.muscle||'chest';
+  const pat=pattern(exId);
+  const a=anchorOf(profile||{});
+  const pick=(base,table)=>{ const f=table[eq]!=null?table[eq]:0.5; return base*f; };
+  let w=null;
+  if(mus==='chest'||(mus==='shoulders'&&pat==='press')){
+    w=pick(mus==='chest'?a.bench:a.ohp,mus==='chest'?FAM.bench:FAM.ohp);
+    if(pat==='fly') w=a.bench*0.35;
+    if(pat==='dip') w=null;                       // bodyweight
+    if(pat==='pushup') w=null;
+  } else if(mus==='back'){
+    if(pat==='pullup'||pat==='carry') w=null;      // bodyweight movements
+    else w=pick(a.row,FAM.row);
+    if(pat==='pulldown') w=a.row*0.9;
+  } else if(mus==='quads'){
+    w=pick(a.squat,FAM.squat);
+    if(pat==='extension') w=a.squat*0.5;
+  } else if(mus==='hams'){
+    w=(pat==='leg curl')?a.squat*0.45:a.squat*0.8;
+  } else if(mus==='glutes'){
+    w=(pat==='hinge')?a.squat*1.1:a.squat*0.5;
+  } else if(mus==='calves'){
+    w=a.squat*1.0;
+  } else if(mus==='shoulders'){
+    if(pat==='raise'||pat==='fly') w=a.ohp*0.12;
+    else w=pick(a.ohp,FAM.ohp);
+  } else if(mus==='biceps'){
+    w=a.row*0.28;
+  } else if(mus==='triceps'){
+    w=a.row*0.35;
+  } else if(mus==='traps'){
+    w=a.row*0.9;
+  } else if(mus==='forearms'){
+    w=a.row*0.35;
+  } else {
+    w=null;                                        // abs and carries: bodyweight
+  }
+  const r=roundStep(w,eq);
+  return r==null?null:{w:r,eq:eq};
+}
+
+window.ENG={pattern,equivalents,startWeight,anchorOf,priceOf:px,nextTarget,defaultInc,INC_BY_EQ,SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,lastTrained,streak,sessionVolume,weeklyVolume,COMPOUND,num};
 })();
 
 /* ============ Store: local state, legacy import, Supabase auth + sync ============ */
@@ -2336,8 +2413,21 @@ function planDay(idx){
   const p=activePlan(); if(!p||!p.days||!p.days.length) return null;
   return p.days[idx%p.days.length];
 }
+/* the days the client actually trains, as weekdays (0 Sunday … 6 Saturday) */
+function trainingDays(){
+  const td=S.profile&&S.profile.trainingDays;
+  return (Array.isArray(td)&&td.length>=2&&td.length<=7)?td.slice():null;
+}
+/* -1 means today is not one of his training days */
 function nextDayIdx(){
   const p=activePlan(); if(!p||!p.days.length) return 0;
+  const td=trainingDays();
+  if(td&&!S.rx){
+    const today=new Date().getDay();
+    const i=td.indexOf(today);
+    if(i>=0) return i%p.days.length;
+    return -1;
+  }
   /* a coach's program is written against the week: Day 1 is Saturday, Day 7 is Friday.
      the client opens on the day the week is actually on, rest days included. */
   if(S.rx&&Array.isArray(S.rx.days)&&S.rx.days.length===7){
@@ -2392,7 +2482,31 @@ function vToday(){
   const ov=(S.coachDay&&S.coachDay)||(S.profile&&S.profile.coachDay);
   const ovLive=!!(ov&&ov.date===todayStr()&&typeof ov.dayIdx==='number');
   const jd=(S.justDone&&S.justDone.date===todayStr())?S.justDone:null;
-  const idx=ovLive?ov.dayIdx:(draftLive?dft.dayIdx:(jd?jd.dayIdx:nextDayIdx())), day=planDay(idx);
+  const rawIdx=ovLive?ov.dayIdx:(draftLive?dft.dayIdx:(jd?jd.dayIdx:nextDayIdx()));
+  const restDay=rawIdx<0;
+  const idx=restDay?0:rawIdx, day=planDay(idx);
+  if(restDay&&!jd&&!draftLive&&!ovLive){
+    const td=trainingDays()||[];
+    const now=new Date().getDay();
+    let next=null;
+    for(let k=1;k<=7;k++){ const wd=(now+k)%7; const i=td.indexOf(wd); if(i>=0){ next={wd:wd,i:i,k:k}; break; } }
+    const nm=next?dayName(planDay(next.i),next.i):'';
+    const WD=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+    return `<div class="hero">
+      <span class="kick">${L('Today','النهاردة')} · ${new Date().toLocaleDateString(S.settings.lang==='ar'?'ar-EG':'en-GB',{weekday:'long',day:'numeric',month:'long'})}</span>
+      <h1>${L('Rest day','يوم راحة')}</h1>
+      <p>${next?`${L('Next session','الحصة الجاية')}: ${L(WD[next.wd],WD[next.wd])} · ${esc(nm)}`:(L('Pick your training days','اختار أيام تمرينك'))}</p>
+      <div class="chips"><span class="chip on">🔥 ${ENG.streak(S.sessions).cur} ${L('day streak','يوم متواصل')}</span>
+        <span class="chip" data-act="tab" data-v="plan">${L('Week plan','خطة الأسبوع')} ›</span></div></div>
+      <div class="wrap">
+        ${next?`<div class="card" data-act="startday" data-day="${next.i}" style="cursor:pointer">
+          <div class="between"><b>${L('Train it now','اتمرن عليه دلوقتي')}</b><span class="chev">›</span></div>
+          <p class="tiny faint" style="margin-top:4px">${esc(nm)}</p></div>`:''}
+        <div class="card"><div class="between"><b>${L('Your training days','أيام تمرينك')}</b></div>
+          <p class="tiny faint" style="margin-top:4px">${(trainingDays()||[]).map(w=>L(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][w],['الأحد','الاتنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'][w])).join(' · ')||'—'}</p>
+          <button class="btn sm ghost" style="margin-top:8px" data-act="tab" data-v="me">${L('Change them in Me','غيّرها من حسابي')}</button></div>
+      </div>`;
+  }
   const draft=draftFor(idx);
   const hasSets=draft&&draft.sets.length;
   const doneToday=S.sessions.filter(s=>s.date===todayStr());
@@ -2411,7 +2525,11 @@ function vToday(){
     const blank=Math.max(0,it.sets-logged.length);
     const tg=(S.tg&&S.tg[it.id])||null;
     const nt=(window.ENG&&ENG.nextTarget)?ENG.nextTarget(it.id,S.sessions,it,tg):null;
-    const nextTxt=nt&&nt.w!=null?`${L('Next','التالي')}: ${nt.w} kg × ${nt.r}`:(nt?`${L('Next','التالي')}: ${nt.r} ${it.unit==='sec'?L('sec','ثانية'):L('reps','عدة')}`:'');
+    let startW=null;
+    if(nt&&nt.w==null&&nt.why==='start'&&window.ENG.startWeight){ try{ startW=ENG.startWeight(it.id,S.profile); }catch(e){} }
+    const nextTxt=nt&&nt.w!=null?`${L('Next','التالي')}: ${nt.w} kg × ${nt.r}`
+      :(startW?`${L('Start','ابدأ')}: ${startW.w} kg × ${nt.r}`
+      :(nt?`${L('Next','التالي')}: ${nt.r} ${it.unit==='sec'?L('sec','ثانية'):L('reps','عدة')}`:''));
     return `<div class="excard">
       <button class="exhead" data-act="exsheet" data-id="${it.id}" data-day="${idx}">
         ${thumb(ex)}
@@ -3019,6 +3137,19 @@ function vOnboard(){
         <input class="input" type="number" inputmode="decimal" data-bind="weight" value="${esc(obVal('weight',''))}" placeholder="70"></label></div>
      <label class="field"><span>${L('Body fat % (optional)','نسبة الدهون % (اختياري)')}</span>
         <input class="input" type="number" inputmode="decimal" data-bind="bf" value="${esc(obVal('bf',''))}" placeholder="18"></label>
+     <p class="note" style="margin:12px 0 6px">${L('Four lifts give every exercise a starting weight. Use a weight you can do about 8 good reps with; leave any blank if you do not know it.','أربع تمارين بس هي اللي بتدي كل تمرين وزن بداية. حط وزن تقدر تعمله حوالي ٨ عدات كويسة، وسيب أي واحد فاضي لو مش عارفه.')}</p>
+     <div class="grid2">
+       <label class="field"><span>${L('Bench press (kg)','بنش (كجم)')}</span>
+         <input class="input" type="number" inputmode="decimal" data-bind="bench" value="${esc(obVal('bench',''))}" placeholder="60"></label>
+       <label class="field"><span>${L('Squat (kg)','سكوات (كجم)')}</span>
+         <input class="input" type="number" inputmode="decimal" data-bind="squat" value="${esc(obVal('squat',''))}" placeholder="80"></label>
+     </div>
+     <div class="grid2">
+       <label class="field"><span>${L('Barbell row (kg)','سحب بار (كجم)')}</span>
+         <input class="input" type="number" inputmode="decimal" data-bind="row" value="${esc(obVal('row',''))}" placeholder="50"></label>
+       <label class="field"><span>${L('Shoulder press (kg)','كتف (كجم)')}</span>
+         <input class="input" type="number" inputmode="decimal" data-bind="ohp" value="${esc(obVal('ohp',''))}" placeholder="35"></label>
+     </div>
      </div>`;
   } else if(s===1){
     const goals=[['bulk',L('Lean bulk','تضخيم نظيف'),L('Build muscle, gain slowly','بناء عضل وزيادة بطيئة')],
@@ -3038,8 +3169,13 @@ function vOnboard(){
     body=head(L('Your training','تمرينك'),L('How many days you can actually train decides the split. Be honest.','عدد الأيام اللي تقدر تمرنها فعلاً هو اللي يحدد التقسيم.'))+
       levels.map(([k,t,dd])=>`<button class="opt ${obVal('level','intermediate')===k?'on':''}" data-act="obset" data-k="level" data-v="${k}">
         <span class="box">${obVal('level','intermediate')===k?'✓':''}</span><span><span class="t">${t}</span><span class="d">${dd}</span></span></button>`).join('')+
-      `<label class="field"><span>${L('Training days per week','أيام التمرين في الأسبوع')}</span>
-        <span class="seg">${[2,3,4,5,6].map(k=>`<button class="${String(obVal('days',4))===String(k)?'on':''}" data-act="obset" data-k="days" data-v="${k}">${k}</button>`).join('')}</span></label>
+      `<label class="field"><span>${L('Which days you train','أيام تمرينك')}</span>
+        <div class="daypick">${[6,0,1,2,3,4,5].map(w=>{
+          const cur=(obVal('trainingDays',[6,0,2,4])||[]);
+          const on=cur.includes(w);
+          return `<button class="daychip ${on?'on':''}" data-act="obday" data-w="${w}">${L(['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][w],['الأحد','الاتنين','الثلاثاء','الأربعاء','الخميس','الجمعة','السبت'][w]).slice(0,3)}</button>`;
+        }).join('')}</div>
+        <p class="tiny faint" style="margin-top:6px">${L('Pick the days you can actually keep. The plan puts rest days on the others.','اختار الأيام اللي تقدر تلتزم بيها، والخطة بتحط الراحة في الباقي.')}</p></label>
       <label class="field"><span>${L('Equipment you have','الأدوات المتاحة')}</span>
         <div class="grid2">${EQUIP.map(e=>`<button class="chk ${(obVal('equipment',['barbell','dumbbell','cable','machine','bodyweight'])).includes(e.k)?'on':''}"
           data-act="obtoggle" data-k="equipment" data-v="${e.k}">${L(e.en,e.ar)}</button>`).join('')}</div></label></div>`;
@@ -3631,7 +3767,9 @@ function openLog(exId,prefill){
   const rxIt=rxItemFor(exId);
   const done=(S().draft&&S().draft.sets||[]).filter(x=>x.ex===exId).length;
   const rxLoad=rxIt&&rxIt.load&&rxIt.load[done]?rxIt.load[done]:null;
-  const base=prefill||{w:rxLoad?rxLoad.w:(last[0]?last[0].w:''),r:rxLoad&&rxLoad.reps?rxLoad.reps:(last[0]?last[0].r:8),rpe:8,type:'normal'};
+  let startW=null;
+  try{ if(window.ENG.startWeight&&S().profile) startW=ENG.startWeight(exId,S().profile); }catch(e){}
+  const base=prefill||{w:rxLoad?rxLoad.w:(last[0]?last[0].w:(startW?startW.w:'')),r:rxLoad&&rxLoad.reps?rxLoad.reps:(last[0]?last[0].r:8),rpe:8,type:'normal'};
   openSheet(esc(V.exName(ex)),`
     <div class="grid2">
       <label class="field"><span>${L('Weight (kg)','الوزن (كجم)')}</span>
@@ -3680,7 +3818,7 @@ function openAuth(){
 function obStart(){
   const p=S().profile||{};
   V.OB.step=0;
-  V.OB.data=Object.assign({sex:'m',level:'intermediate',days:4,goal:'bulk',activity:'light',meals:4,
+  V.OB.data=Object.assign({sex:'m',level:'intermediate',days:4,trainingDays:[6,0,2,4],goal:'bulk',activity:'light',meals:4,
     equipment:['barbell','dumbbell','cable','machine','bodyweight'],injuries:[]},p,{
     avoid:(p.avoid||[]).slice()});
   go('onboard');
@@ -3700,10 +3838,13 @@ function finishOnboard(){
   const profile={
     name:(d.name||'').trim(), sex:d.sex||'m', age:n(d.age), height:n(d.height), weight:n(d.weight),
     bf:d.bf?n(d.bf):null, goal:d.goal||'bulk', targetWeight:d.targetWeight?n(d.targetWeight):null,
-    level:d.level||'intermediate', days:parseInt(d.days,10)||4,
+    level:d.level||'intermediate',
+    trainingDays:(Array.isArray(d.trainingDays)&&d.trainingDays.length>=2)?d.trainingDays.slice():[6,0,2,4],
+    days:(Array.isArray(d.trainingDays)&&d.trainingDays.length>=2)?d.trainingDays.length:(parseInt(d.days,10)||4),
     equipment:d.equipment||['barbell','dumbbell','cable','machine','bodyweight'],
     injuries:d.injuries||[], avoid:(d.avoid||[]).filter(Boolean),
     activity:d.activity||'light', meals:parseInt(d.meals,10)||4, dislikes:d.dislikes||'',
+    bench:d.bench?n(d.bench):null, squat:d.squat?n(d.squat):null, row:d.row?n(d.row):null, ohp:d.ohp?n(d.ohp):null,
     updatedAt:new Date().toISOString(),
     owner:(S().auth&&S().auth.user)?S().auth.user.id:null
   };
@@ -4086,6 +4227,15 @@ document.addEventListener('click',ev=>{
     case 'setlang': s.settings.lang=d.v; ST.save(); R(); break;
     case 'onboard': obStart(); break;
     case 'obset': V.OB.data[d.k]=d.v; go('onboard'); break;
+    case 'obday': {
+      const w=parseInt(d.w,10);
+      let td=(V.OB.data.trainingDays||[6,0,2,4]).slice();
+      td=td.includes(w)?td.filter(x=>x!==w):td.concat([w]);
+      if(td.length<2){ toast(L('Pick at least two days','اختار يومين على الأقل')); break; }
+      const ORD=[6,0,1,2,3,4,5];
+      V.OB.data.trainingDays=td.sort((a,b)=>ORD.indexOf(a)-ORD.indexOf(b));
+      V.OB.data.days=V.OB.data.trainingDays.length;
+      go('onboard'); break; }
     case 'obtoggle': {
       const arr=V.OB.data[d.k]||[];
       V.OB.data[d.k]=arr.includes(d.v)?arr.filter(x=>x!==d.v):arr.concat([d.v]);
