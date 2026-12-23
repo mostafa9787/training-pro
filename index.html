@@ -345,7 +345,7 @@ label.field>span{display:block;font-size:12px;font-weight:650;color:var(--ink2);
 </head>
 <body>
 <div id="app"><div style="padding:40px 20px;color:#8b8b9b;font:14px -apple-system,sans-serif">Loading…</div></div>
-<script>window.BUILD="20261223-161502-4fae2353";</script>
+<script>window.BUILD="20261223-161818-a5395ed8";</script>
 <script src="config.js"></script>
 <script>
 /* ============ Library data ============ */
@@ -1525,7 +1525,19 @@ function roundStep(v,eq){
   const step=(eq==='dumbbell')?2:(eq==='machine'||eq==='cable'||eq==='barbell'||eq==='smith')?2.5:2.5;
   return Math.max(step,Math.round(v/step)*step);
 }
-/* the first weight to try on an exercise, from the anchors and the movement it belongs to */
+/* the first weight to try on an exercise, from the anchors and the movement it belongs to.
+   the lower body and the arms are listed movement by movement, because one multiplier
+   per muscle gets leg curl and leg press wrong by a factor of three. */
+const LEG={
+  squat:1.0, frontsquat:0.8, hack:1.1, smith:0.95, legpress:2.2, pendulum:1.6, beltsquat:1.2,
+  lunge:0.30, bulgarian:0.28, stepup:0.30, legext:0.50,
+  legcurl:0.45, seatedlegcurl:0.45, rdl:0.80, deadlift:1.10, sumo:1.05, trapbar:1.10, goodmorning:0.40,
+  hipthrust:1.20, hipabd:0.50, cablekick:0.15, backext:0, kbswing:0.35, pullthrough:0.50, revhyper:0.20,
+  stcalf:1.10, seatedcalf:0.80, lpcalf:1.80, calf:0
+};
+const CURL={barcurl:1.0, ezcurl:1.0, dbcurl:0.85, hammer:0.90, inclcurl:0.75, conccurl:0.75,
+  preacher:0.90, machcurl:0.90, cabcurl:0.90, bandcurl:0.60};
+const TRI={tripush:1.0, ropepd:1.0, cabpush:0.55, skull:0.85, ohdext:0.45, kickback:0.25, bandpd:0.6};
 function startWeight(exId,profile){
   const ex=(window.DATA.byId&&window.DATA.byId[exId])||{};
   const eq=ex.eq||'barbell', mus=ex.muscle||'chest';
@@ -1533,42 +1545,29 @@ function startWeight(exId,profile){
   const a=anchorOf(profile||{});
   const pick=(base,table)=>{ const f=table[eq]!=null?table[eq]:0.5; return base*f; };
   let w=null;
-  if(mus==='chest'||(mus==='shoulders'&&pat==='press')){
+  if(LEG[exId]!=null){ w=a.squat*LEG[exId]; }               // lower body, movement by movement
+  else if(CURL[exId]!=null){ w=(a.row*0.28)*CURL[exId]; }    // arms hang off the row anchor
+  else if(TRI[exId]!=null){ w=(a.row*0.35)*TRI[exId]; }
+  else if(exId==='wristcurl'||exId==='farmer'){ w=a.row*0.2; }
+  else if(mus==='traps'){ w=(eq==='dumbbell')?a.row*0.45:a.row*0.9; }
+  else if(mus==='chest'||(mus==='shoulders'&&pat==='press')){
     w=pick(mus==='chest'?a.bench:a.ohp,mus==='chest'?FAM.bench:FAM.ohp);
     if(pat==='fly') w=a.bench*0.35;
-    if(pat==='dip') w=null;                       // bodyweight
-    if(pat==='pushup') w=null;
+    if(pat==='dip'||pat==='pushup') w=null;
   } else if(mus==='back'){
-    if(pat==='pullup'||pat==='carry') w=null;      // bodyweight movements
+    if(pat==='pullup'||pat==='carry') w=null;
     else w=pick(a.row,FAM.row);
     if(pat==='pulldown') w=a.row*0.9;
-  } else if(mus==='quads'){
-    w=pick(a.squat,FAM.squat);
-    if(pat==='extension') w=a.squat*0.5;
-  } else if(mus==='hams'){
-    w=(pat==='leg curl')?a.squat*0.45:a.squat*0.8;
-  } else if(mus==='glutes'){
-    w=(pat==='hinge')?a.squat*1.1:a.squat*0.5;
-  } else if(mus==='calves'){
-    w=a.squat*1.0;
   } else if(mus==='shoulders'){
-    if(pat==='raise'||pat==='fly') w=a.ohp*0.12;
-    else w=pick(a.ohp,FAM.ohp);
-  } else if(mus==='biceps'){
-    w=a.row*0.28;
-  } else if(mus==='triceps'){
-    w=a.row*0.35;
-  } else if(mus==='traps'){
-    w=a.row*0.9;
-  } else if(mus==='forearms'){
-    w=a.row*0.35;
+    w=(pat==='raise'||pat==='fly')?(eq==='cable'?a.ohp*0.14:a.ohp*0.18):pick(a.ohp,FAM.ohp);
+  } else if(mus==='glutes'||mus==='hams'||mus==='quads'||mus==='calves'){
+    w=pick(a.squat,FAM.squat);                               // anything not named above
   } else {
-    w=null;                                        // abs and carries: bodyweight
+    w=null;                                                   // abs and carries: bodyweight
   }
   const r=roundStep(w,eq);
   return r==null?null:{w:r,eq:eq};
 }
-
 window.ENG={pattern,equivalents,startWeight,anchorOf,priceOf:px,nextTarget,defaultInc,INC_BY_EQ,SPLITS,buildPlan,nutrition,mealPlan,egyptDay,cheapestBasket,BUDGET_MONTH,e1rm,rmTable,plates,allPRs,lastTrained,streak,sessionVolume,weeklyVolume,COMPOUND,num};
 })();
 
